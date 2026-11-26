@@ -13,6 +13,8 @@ run on the device; nothing is uploaded and there is no backend.
 - `make dev ENV=testing-local` — run on the booted simulator.
 - `make build-install ENV=testing-local TARGET=simulator` — build and install.
 - `make build-install ENV=testing-local TARGET=ios` — signed build on a physical iPhone.
+  `TARGET=ios` always means ad-hoc: it can only install a signed IPA. `MODE`
+  is implied and does not need to be passed.
 - `make build ENV=… TARGET=ios-adhoc` — ad-hoc IPA for on-device install.
 - `make analyze` · `make test` · `make check` · `make secrets`.
 - `make deploy ENV=staging|prod TARGET=ios|android|all TRACK=<list>` — vault-gated release.

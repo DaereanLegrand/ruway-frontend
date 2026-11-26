@@ -17,6 +17,30 @@ provisioning profile, Google OAuth client secret. `tools/release-secrets.sh`
 fetches them from the vault into `/Volumes/QallariyRAM`, the build consumes
 them, and a trap wipes the disk on any exit (success, error, signal).
 
+## iOS build artifacts
+
+Three names, and each says what it is. Nothing is ever called a bare
+`<app>.ipa` again — an ambiguous name is how a stale build once reached a
+device after the app icon had been regenerated.
+
+| Artifact | Produced by | Installable |
+|---|---|---|
+| `build/ios/ipa/ruway-adhoc.ipa` | `TARGET=ios-adhoc`, or `TARGET=ios MODE=adhoc` | yes (signed) |
+| `build/ios/ipa/ruway-unsigned.ipa` | `TARGET=ios` with `MODE=store` on a local ENV | no — inspection only |
+| `build/ios/ipa/*.ipa` (store export) | `ENV=staging\|prod TARGET=ios MODE=store` | via TestFlight / App Store |
+
+Rules the Makefile now enforces:
+
+- `install TARGET=ios` and `TARGET=ios-adhoc` force `MODE=adhoc` (`override`),
+  because installing a *store* IPA on a device is not a thing.
+- `build-install` passes `MODE` to both halves. Dropping it made `build` take
+  the unsigned path while `install` looked for the signed file.
+- `install` refuses an IPA older than anything in `IPA_INPUTS`
+  (`lib/ assets/ pubspec.yaml ios/Runner ios/Flutter`). A stale artifact fails
+  loudly with the exact rebuild command instead of installing silently.
+- After every signed build the artifact is `touch`ed, so the staleness check
+  compares against the real build time rather than a file's preserved mtime.
+
 ## What is public by design
 
 - `assets/models/manifest.json` — model URLs and SHA-256. Public files; the hash

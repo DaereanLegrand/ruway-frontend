@@ -10,6 +10,12 @@ and env vocabulary already match Samay/Hakuy so `../backend` drops in.
 - Run: `make dev ENV=testing-local`. Install: `make build-install ENV=testing-local TARGET=…`.
 - Benchmark: `BENCH_DIR=<dir> bash scripts/bench.sh`.
 - **The Makefile is Samay's, verbatim.** Do not add targets; extras go in `scripts/`.
+- iOS artifacts are named by kind and never ambiguously: `-adhoc` (signed,
+  installable), `-release` (store), `-unsigned` (inspection only, never
+  installed). `install TARGET=ios[ -adhoc]` forces `MODE=adhoc`, propagates
+  `MODE` through `build-install`, and refuses an IPA older than `lib/`,
+  `assets/`, `pubspec.yaml`, `ios/Runner` or `ios/Flutter`. Never write a bare
+  `$(APP_NAME).ipa`.
 
 ## Rules
 - Everything runs on device. The only runtime network call is the model download
