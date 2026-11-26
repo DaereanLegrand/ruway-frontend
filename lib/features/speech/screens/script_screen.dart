@@ -9,6 +9,7 @@ import '../../../core/design_tokens/app_sizes.dart';
 import '../../../core/design_tokens/app_typography.dart';
 import '../../../shared/ornaments/download_rings.dart';
 import '../../../shared/ornaments/theatre_ornaments.dart';
+import '../../../shared/widgets/glass_surface.dart';
 import '../../models/model_downloader.dart';
 import '../../models/model_manifest.dart';
 import '../../models/providers/models_provider.dart';
@@ -301,57 +302,101 @@ class _ScriptScreenState extends ConsumerState<ScriptScreen> {
                 // Whole-script readiness: how much of the play already has
                 // audio. It disappears once everything is rendered.
                 _WarmUpBar(controller: controller),
+                // The conversation fills the rest; the transport and its
+                // footlights float over the last lines as frosted glass, so the
+                // text visibly continues underneath instead of ending at a
+                // black bar.
                 Expanded(
-                  child: ListView.builder(
-                    controller: _scroll,
-                    padding: const EdgeInsets.fromLTRB(14, 14, 14, 20),
-                    itemCount: controller.cues.length,
-                    itemBuilder: (context, i) {
-                      final cue = controller.cues[i];
-                      final id = cueIdOf(cue);
-                      final key = _bubbleKeys.putIfAbsent(
-                        id,
-                        () => GlobalKey(),
-                      );
-                      return _ChatBubble(
-                        key: key,
-                        cue: cue,
-                        play: play,
-                        settings: _settings,
-                        myRoleId: myRoleId,
-                        isLit: id == litId,
-                        isMe:
-                            myRoleId != null && cue.speakerId == myRoleId,
-                        phase: controller.phaseOf(id),
-                        ready: controller.isCueReady(i),
-                        fill: controller.fillFor(id),
-                        score: _mic?.scores[id],
-                        performing:
-                            _performingCue != null &&
-                            cueIdOf(_performingCue!) == id,
-                        onTap: () => controller.seekTo(i),
-                        onPrepare: () => controller.prepare(i),
-                        onFinishTurn: () => _finishMyTurn(),
-                        micError: _mic?.error,
-                        onHold: cue.block is ScriptLine
-                            ? () => _openExpressionMenu(
-                                play,
-                                cue.block as ScriptLine,
-                              )
-                            : null,
-                      );
-                    },
+                  child: Stack(
+                    children: [
+                      ListView.builder(
+                        controller: _scroll,
+                        padding: const EdgeInsets.fromLTRB(14, 14, 14, 170),
+                        itemCount: controller.cues.length,
+                        itemBuilder: (context, i) {
+                          final cue = controller.cues[i];
+                          final id = cueIdOf(cue);
+                          final key = _bubbleKeys.putIfAbsent(
+                            id,
+                            () => GlobalKey(),
+                          );
+                          // An act and its first scene are one line on the
+                          // page, as they are in a printed script: the act
+                          // renders both and the following scene header
+                          // renders nothing.
+                          if (cue.block is ScriptHeader) {
+                            final header = cue.block as ScriptHeader;
+                            if (!header.isAct) {
+                              return const SizedBox.shrink();
+                            }
+                            return _HeaderLine(
+                              key: key,
+                              act: header,
+                              scene: i + 1 < controller.cues.length
+                                  ? switch (controller.cues[i + 1].block) {
+                                      ScriptHeader(isAct: false, :final label,
+                                          :final title) =>
+                                        (label: label, title: title),
+                                      _ => null,
+                                    }
+                                  : null,
+                              onTap: () => controller.seekTo(i),
+                            );
+                          }
+                          return _ChatBubble(
+                            key: key,
+                            cue: cue,
+                            play: play,
+                            settings: _settings,
+                            myRoleId: myRoleId,
+                            isLit: id == litId,
+                            isMe:
+                                myRoleId != null &&
+                                cue.speakerId == myRoleId,
+                            phase: controller.phaseOf(id),
+                            ready: controller.isCueReady(i),
+                            fill: controller.fillFor(id),
+                            score: _mic?.scores[id],
+                            performing:
+                                _performingCue != null &&
+                                cueIdOf(_performingCue!) == id,
+                            onTap: () => controller.seekTo(i),
+                            onPrepare: () => controller.prepare(i),
+                            onFinishTurn: () => _finishMyTurn(),
+                            micError: _mic?.error,
+                            onHold: cue.block is ScriptLine
+                                ? () => _openExpressionMenu(
+                                    play,
+                                    cue.block as ScriptLine,
+                                  )
+                                : null,
+                          );
+                        },
+                      ),
+                      // A plain vignette: transparent where it meets the
+                      // conversation, darker toward the edge. The controls sit
+                      // on it with no bar of their own.
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        child: BottomVignette(
+                          height: 56,
+                          strength: 0.9,
+                          child: _Transport(
+                            controller: controller,
+                            settings: _settings,
+                            onSettings: _openSettings,
+                            listening: _mic?.recording ?? false,
+                            micLevel: _mic?.level ?? 0,
+                            performing: _performingCue != null,
+                            onFinishTurn: () => _finishMyTurn(),
+                            footlights: controller.level,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                ),
-                _Transport(
-                  controller: controller,
-                  settings: _settings,
-                  onSettings: _openSettings,
-                  listening: _mic?.recording ?? false,
-                  micLevel: _mic?.level ?? 0,
-                  performing: _performingCue != null,
-                  onFinishTurn: () => _finishMyTurn(),
-                  footlights: controller.level,
                 ),
               ],
             ),
@@ -469,6 +514,78 @@ class _WarmUpBar extends StatelessWidget {
                 color: AppColors.gilt,
               ),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// An act/scene heading, two centred lines:
+///
+/// ```
+///         ACTO I · ESCENA 1
+///       EL REGRESO A MESINA
+/// ```
+///
+/// The labels (`ACTO`/`ESCENA`) share a line; the scene's own name drops to a
+/// second line, larger and a shade darker than the labels so the title reads
+/// as the subject and the numbers as its address. No bubble: a heading is
+/// structure, not speech.
+class _HeaderLine extends StatelessWidget {
+  const _HeaderLine({
+    super.key,
+    required this.act,
+    required this.scene,
+    required this.onTap,
+  });
+
+  final ScriptHeader act;
+  final ({String label, String title})? scene;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scene = this.scene;
+    final labels = scene == null
+        ? act.label
+        : '${act.label}   ·   ${scene.label}';
+    // The title under the labels: the scene's when there is one, else the
+    // act's own, else nothing (a bare `ACTO I` heading stays a single line).
+    final title = (scene == null ? act.title : scene.title).trim();
+
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 18, 20, 14),
+        child: Column(
+          children: [
+            Text(
+              labels,
+              textAlign: TextAlign.center,
+              style: AppTypography.playMeta.copyWith(
+                fontFamily: AppTypography.poltawski,
+                fontSize: 12,
+                letterSpacing: 0.8,
+                fontWeight: FontWeight.w600,
+                color: AppColors.gilt,
+              ),
+            ),
+            if (title.isNotEmpty) ...[
+              const SizedBox(height: 2),
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: AppTypography.playMeta.copyWith(
+                  fontFamily: AppTypography.poltawski,
+                  fontSize: 15,
+                  letterSpacing: 1.2,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.giltMuted,
+                ),
+              ),
+            ],
           ],
         ),
       ),
@@ -695,21 +812,12 @@ class _ChatBubble extends StatelessWidget {
                 if (settings.showSpeakers) ...[
                   Row(
                     children: [
-                      Container(
-                        width: 7,
-                        height: 7,
-                        decoration: BoxDecoration(
-                          color: color,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                      const SizedBox(width: 6),
                       Expanded(
                         child: Text(
                           name ?? '',
                           style: AppTypography.characterName.copyWith(
                             color: color,
-                            fontSize: 13,
+                            fontSize: 14,
                             letterSpacing: 0.6,
                           ),
                         ),

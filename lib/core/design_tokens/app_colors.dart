@@ -20,6 +20,7 @@ abstract final class AppColors {
     'muted': muted,
     'gilt': gilt,
     'giltSoft': giltSoft,
+    'giltMuted': giltMuted,
     'giltDeep': giltDeep,
     'velvet': velvet,
     'velvetBright': velvetBright,
@@ -75,6 +76,10 @@ abstract final class AppColors {
   /// Gilt that stays legible as a fill under ink text (3.9:1 vs ink text? no:
   /// ink on giltDeep is 7.4:1, so giltDeep is text-only on light surfaces).
   static const Color giltDeep = Color(0xFF7A5A00);
+
+  /// A deeper gilt for the scene title under an act/scene line: darker than
+  /// [gilt] so the title sits back while staying legible on the stage ground.
+  static const Color giltMuted = Color(0xFFA8853A);
 
   /// Velvet curtain shadow.
   static const Color velvet = Color(0xFF5C0000);

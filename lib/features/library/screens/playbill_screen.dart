@@ -7,7 +7,6 @@ import '../../../core/design_tokens/app_sizes.dart';
 import '../../../core/design_tokens/app_typography.dart';
 import '../../../core/router/route_paths.dart';
 import '../../../shared/ornaments/download_rings.dart';
-import '../../../shared/widgets/display_text.dart';
 import '../../../shared/ornaments/theatre_ornaments.dart';
 import '../../models/model_manifest.dart';
 import '../../models/providers/models_provider.dart';
@@ -79,39 +78,43 @@ class PlaybillScreen extends ConsumerWidget {
                     const SizedBox(width: kDownloadRingsGutter),
                   ],
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  'CARTEL',
-                  textAlign: TextAlign.center,
-                  style: AppTypography.overline.copyWith(color: AppColors.gilt),
-                ),
-                const SizedBox(height: 10),
-                // A play title is the page's headline: shrink to fit rather
-                // than ellipsize, so a long title is never cut mid-word.
-                FittedBox(
-                  fit: BoxFit.scaleDown,
+                const SizedBox(height: 16),
+                // The play's own name is the page: centred, caps, and never
+                // more than two lines. It scales down instead of ellipsizing,
+                // so a long title is never cut mid-word.
+                Center(
                   child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 340),
-                    child: PlayTitle(
-                      play.title,
-                      style: AppTypography.displayLarge.copyWith(fontSize: 34),
-                      maxLines: 3,
+                    constraints: const BoxConstraints(maxWidth: 348),
+                    child: Text(
+                      play.title.toUpperCase(),
+                      textAlign: TextAlign.center,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.displayLarge.copyWith(
+                        fontSize: 40,
+                        height: 1.02,
+                        letterSpacing: -0.4,
+                        color: AppColors.parchment,
+                      ),
                     ),
                   ),
                 ),
-                const SizedBox(height: 14),
-                const Center(child: ProsceniumArch(height: 84)),
-                const SizedBox(height: 6),
+                const SizedBox(height: 12),
+                // Act / scene / line count, condensed caps in dark gold, right
+                // under the title and before the arch.
                 Center(
                   child: Text(
-                    '${_plural(play.acts.length, 'acto', 'actos')} · '
-                    '${_plural(play.scenes, 'escena', 'escenas')} · '
-                    '${_plural(play.lineCount, 'línea', 'líneas')}',
-                    style: AppTypography.bodySmall.copyWith(
-                      color: AppColors.muted,
+                    '${_plural(play.acts.length, 'ACTO', 'ACTOS')}   ·   '
+                    '${_plural(play.scenes, 'ESCENA', 'ESCENAS')}   ·   '
+                    '${_plural(play.lineCount, 'LÍNEA', 'LÍNEAS')}',
+                    style: AppTypography.playMeta.copyWith(
+                      color: AppColors.gilt,
                     ),
                   ),
                 ),
+                const SizedBox(height: 18),
+                const Center(child: ProsceniumArch(height: 84)),
+                const SizedBox(height: 6),
 
                 // ── The one control ─────────────────────────────────────────
                 const SizedBox(height: 26),

@@ -66,6 +66,18 @@ flutter:
     - family: Quicksand
       fonts:
         - asset: assets/fonts/Quicksand-Variable.ttf
+    - family: Poltawski Nowy
+      fonts:
+        - asset: assets/fonts/PoltawskiNowy-Variable.ttf
+    - family: Barlow Condensed
+      fonts:
+        - asset: assets/fonts/BarlowCondensed-Regular.ttf
+    - family: Chivo
+      fonts:
+        - asset: assets/fonts/Chivo-Variable.ttf
+    - family: Kumbh Sans
+      fonts:
+        - asset: assets/fonts/KumbhSans-Variable.ttf
 
 flutter_launcher_icons:
   android: true

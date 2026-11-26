@@ -14,6 +14,7 @@ lib/
     speech/          TTS, ASR, playback controller, mic session, cue model
     settings/        settings + diagnostics
   shared/ornaments/  painted theatre chrome and the download rings
+  shared/widgets/    display text, the bottom vignette
 ```
 
 ## The one important invariant
@@ -34,6 +35,24 @@ pinned by `test/playback_controller_test.dart`.
   implement those operators (sherpa-onnx issue #2443).
 
 Numbers and the rejected candidates are in `BENCHMARK.md`.
+
+## §type — the type scale and its faces
+
+Every family is registered in `pubspec.yaml` and exposed as a token in
+`AppTypography`; no screen names a font string.
+
+| Token | Family | Where |
+|---|---|---|
+| `poltawski` | Poltawski Nowy | play titles, act/scene headings — the theatre voice |
+| `barlow` | Barlow Condensed | `overline` eyebrows and `playMeta` (`3 ACTOS · 1 ESCENA · 66 LÍNEAS`) |
+| `chivo` | Chivo | `characterName` in bubbles and cast chips |
+| `kumbh` | Kumbh Sans | `labelLarge` / `labelMedium` — buttons and chips |
+| `inter` | Inter | running copy and speech |
+| `quicksand` | Quicksand | stage directions and asides |
+
+`AppTypography.playfair` is retained as an alias for `poltawski`, so call sites
+written against the old name keep working. Each family ships its OFL text in
+`assets/fonts/OFL-*.txt`.
 
 ## §fill — the per-line progress wash
 
@@ -61,6 +80,43 @@ background reports progress: it fills left→right.
 - A bubble whose audio does not exist yet is covered by
   `AppColors.bubblePendingVeil`. Headers and any line the mode leaves to the
   actor are never veiled: there is nothing to render for them.
+
+## §headers — the play's title and its headings
+
+The playbill is the play's own name, nothing else: no eyebrow above it.
+
+- Title: `play.title.toUpperCase()`, centred, 40 pt `displayLarge`
+  (Poltawski Nowy), `maxLines: 2`, ellipsised rather than shrunk mid-word.
+- Under it, one meta line in `playMeta` (Barlow Condensed, caps, `gilt`):
+  `N ACTO(S) · N ESCENA(S) · N LÍNEA(S)`.
+
+The script repeats that address, but per act/scene and without a bubble:
+
+- The act and its first scene share one centred `gilt` line
+  (`ACTO I · ESCENA 1`), and the scene's name sits on a second line directly
+  below it — larger (15 pt vs 12 pt) and darker (`AppColors.giltMuted`) so the
+  subject reads before its numbers.
+- The scene header that follows renders `SizedBox.shrink()`: the act already
+  printed it, so a script never shows the pair twice.
+- A heading is structure, not speech: it is never spoken, never veiled, and
+  never a bubble.
+
+## §chrome — the curtain and the bottom vignette
+
+Two ornaments frame every screen; neither is a bar.
+
+- **`TopCurtain`** (`shared/ornaments/theatre_ornaments.dart`) is the scalloped
+  valance pinned to the true top edge — `Positioned(top: 0)` with its own
+  `SafeArea`, so it reaches above the header and under the dynamic island. It is
+  decoration: `IgnorePointer`, and every screen stacks it *behind* a transparent
+  header. Library, playbill and script all use this one widget; never place a
+  `ScallopedValance` in a column.
+- **`BottomVignette`** (`shared/widgets/glass_surface.dart`) puts the transport
+  controls on a plain ink gradient — transparent where it meets the conversation
+  and dark at the screen edge. Because it has no bar of its own, the last lines
+  fade into the controls instead of being cut by a black strip. The list keeps
+  bottom padding equal to the vignette plus the controls, so every line can
+  still be scrolled fully into view.
 
 ## §tts — when the audio is produced
 

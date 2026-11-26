@@ -29,7 +29,8 @@ The three round-2 demands were all addressed:
 
 ## Outstanding (known, not hidden)
 
-- Advancing a held line still needs one tap ("Terminé"). Voice-activity
+- Advancing a held line still needs one tap — now a small check in the chat
+  gutter beside the bubble, not a button inside the text. Voice-activity
   auto-advance is the next feature, not a claim.
 - `con micrófono` scores a line but does not yet show the transcript inline.
 

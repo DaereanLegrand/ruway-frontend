@@ -24,7 +24,13 @@ and env vocabulary already match Samay/Hakuy so `../backend` drops in.
   keep them free of Flutter imports.
 - Colors come from `lib/core/design_tokens/app_colors.dart`; ornament drawing is
   `CustomPainter` under `lib/shared/ornaments/`. No image assets for chrome.
-- Cast pastels are assigned by index from `AppColors.castPastels`.
+- Fonts are tokens in `AppTypography` (`poltawski`, `barlow`, `chivo`, `kumbh`,
+  `inter`, `quicksand`); never name a family string in a screen.
+- Cast pastels are assigned by index from `AppColors.castPastels`;
+  bubble fills come from `castBubbleUnplayed` / `castBubblePlayed`, never
+  inline.
+- The top curtain is `TopCurtain` and the bottom fade is `BottomVignette`.
+  Use those; never place a `ScallopedValance` in a column or paint a bar.
 - Release material is vault-only (`tools/release-secrets.sh`); nothing signed is
   ever committed. Run `make secrets-check` before proposing a commit.
 - Never kill the user's `make dev`; ask them to press `r`/`R`.
