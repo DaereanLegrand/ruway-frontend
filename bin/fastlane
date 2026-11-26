@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Run fastlane with the Homebrew Ruby toolchain (same pin as the sibling apps).
+set -euo pipefail
+export PATH="/opt/homebrew/opt/ruby/bin:/Users/daerean/.local/share/gem/ruby/4.0.0/bin:${PATH}"
+cd "$(dirname "$0")/.."
+exec /opt/homebrew/opt/ruby/bin/bundle exec fastlane "$@"

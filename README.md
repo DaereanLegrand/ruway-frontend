@@ -1,0 +1,46 @@
+# Ruway
+
+Flutter app (`ruway`, `com.qallariy.ruway`) — on-device rehearsal for plays.
+
+Paste a script, cast a voice per character, then read or rehearse it as a
+conversation: every line is a message, the line being played is lit, and your
+own lines glow because it is your turn. Speech synthesis and recognition both
+run on the device; nothing is uploaded and there is no backend.
+
+## Make
+
+- `make init` — local identity + toolchain check.
+- `make dev ENV=testing-local` — run on the booted simulator.
+- `make build-install ENV=testing-local TARGET=simulator` — build and install.
+- `make build-install ENV=testing-local TARGET=ios` — signed build on a physical iPhone.
+- `make build ENV=… TARGET=ios-adhoc` — ad-hoc IPA for on-device install.
+- `make analyze` · `make test` · `make check` · `make secrets`.
+- `make deploy ENV=staging|prod TARGET=ios|android|all TRACK=<list>` — vault-gated release.
+
+Extras live in `scripts/` (the Makefile is Samay's, unchanged):
+`BENCH_DIR=<dir> bash scripts/bench.sh` · `bash scripts/models-clean.sh`.
+
+`ENV` is required by the env-aware verbs: `testing-local | testing | staging | prod`.
+Ruway has no backend yet; the vocabulary is in place so one drops in unchanged
+(see `docs/ENVIRONMENTS.md`).
+
+## Speech
+
+| Part | Model | Params | Size |
+|---|---|---|---|
+| Voice | Supertonic 3 int8 (sherpa-onnx) | ≈99 M | 145 MB |
+| Ears | NeMo FastConformer CTC ES int8 (sherpa-onnx) | ≈120 M | 132 MB |
+
+Both are downloaded once, on consent, into ApplicationSupport and verified by
+SHA-256 before use. Numbers: `docs/BENCHMARK.md`.
+
+## Docs
+
+`docs/ARCHITECTURE.md` · `docs/SCRIPTS.md` · `docs/ENVIRONMENTS.md` ·
+`docs/BENCHMARK.md`. Agent rules: `AGENTS.md`.
+
+## License
+
+Third-party speech models keep their own licenses
+(`assets/models/manifest.json` lists each). Fonts are SIL OFL;
+see `assets/fonts/OFL-*.txt`.

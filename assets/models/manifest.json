@@ -1,0 +1,169 @@
+{
+  "schema": 1,
+  "updated": "2026-11-24",
+  "packs": [
+    {
+      "id": "supertonic3-es",
+      "kind": "tts",
+      "title": "Supertonic 3",
+      "subtitle": "Voz natural en español, 10 timbres",
+      "params": "≈99 M",
+      "languages": [
+        "es",
+        "en"
+      ],
+      "license": "OpenRAIL-M",
+      "bytes": 145295768,
+      "engine": "supertonic",
+      "numThreads": 2,
+      "numSteps": 8,
+      "voices": [
+        {
+          "id": "F1",
+          "sid": 0,
+          "label": "Alba",
+          "gender": "f",
+          "hint": "cálida"
+        },
+        {
+          "id": "F2",
+          "sid": 1,
+          "label": "Coral",
+          "gender": "f",
+          "hint": "clara"
+        },
+        {
+          "id": "F3",
+          "sid": 2,
+          "label": "Luz",
+          "gender": "f",
+          "hint": "dulce"
+        },
+        {
+          "id": "F4",
+          "sid": 3,
+          "label": "Vera",
+          "gender": "f",
+          "hint": "grave"
+        },
+        {
+          "id": "F5",
+          "sid": 4,
+          "label": "Iris",
+          "gender": "f",
+          "hint": "teatral"
+        },
+        {
+          "id": "M1",
+          "sid": 5,
+          "label": "Bruno",
+          "gender": "m",
+          "hint": "serena"
+        },
+        {
+          "id": "M2",
+          "sid": 6,
+          "label": "Telmo",
+          "gender": "m",
+          "hint": "joven"
+        },
+        {
+          "id": "M3",
+          "sid": 7,
+          "label": "Mateo",
+          "gender": "m",
+          "hint": "profunda"
+        },
+        {
+          "id": "M4",
+          "sid": 8,
+          "label": "Néstor",
+          "gender": "m",
+          "hint": "narrativa"
+        },
+        {
+          "id": "M5",
+          "sid": 9,
+          "label": "Ruy",
+          "gender": "m",
+          "hint": "cómica"
+        }
+      ],
+      "files": [
+        {
+          "name": "duration_predictor.int8.onnx",
+          "bytes": 3700147,
+          "sha256": "c3eb91414d5ff8a7a239b7fe9e34e7e2bf8a8140d8375ffb14718b1c639325db",
+          "url": "https://huggingface.co/csukuangfj2/sherpa-onnx-supertonic-3-tts-int8-2026-05-11/resolve/main/duration_predictor.int8.onnx"
+        },
+        {
+          "name": "text_encoder.int8.onnx",
+          "bytes": 36416150,
+          "sha256": "c7befd5ea8c3119769e8a6c1486c4edc6a3bc8365c67621c881bbb774b9902ff",
+          "url": "https://huggingface.co/csukuangfj2/sherpa-onnx-supertonic-3-tts-int8-2026-05-11/resolve/main/text_encoder.int8.onnx"
+        },
+        {
+          "name": "vector_estimator.int8.onnx",
+          "bytes": 78400833,
+          "sha256": "20cd86fa5c6effedfda0e7cffe5b0569ca401c440a0c3a1d72bf39286c0db3fd",
+          "url": "https://huggingface.co/csukuangfj2/sherpa-onnx-supertonic-3-tts-int8-2026-05-11/resolve/main/vector_estimator.int8.onnx"
+        },
+        {
+          "name": "vocoder.int8.onnx",
+          "bytes": 25991073,
+          "sha256": "e923d60f53f95eb1ce235f1dc33ec56d9c057823c96fa6f8acf98f32b0da6152",
+          "url": "https://huggingface.co/csukuangfj2/sherpa-onnx-supertonic-3-tts-int8-2026-05-11/resolve/main/vocoder.int8.onnx"
+        },
+        {
+          "name": "tts.json",
+          "bytes": 8253,
+          "sha256": "42078d3aef1cd43ab43021f3c54f47d2d75ceb4e75f627f118890128b06a0d09",
+          "url": "https://huggingface.co/csukuangfj2/sherpa-onnx-supertonic-3-tts-int8-2026-05-11/resolve/main/tts.json"
+        },
+        {
+          "name": "unicode_indexer.bin",
+          "bytes": 262144,
+          "sha256": "8402ca48e5189a8950138580b0fff64db6f072f24ac07cd54ba8b2fbb9883b30",
+          "url": "https://huggingface.co/csukuangfj2/sherpa-onnx-supertonic-3-tts-int8-2026-05-11/resolve/main/unicode_indexer.bin"
+        },
+        {
+          "name": "voice.bin",
+          "bytes": 517168,
+          "sha256": "67d5209b0ee8ce6c74105ffbe12fe6a7628aea3b4ba2fcb308a4a67938a93ce8",
+          "url": "https://huggingface.co/csukuangfj2/sherpa-onnx-supertonic-3-tts-int8-2026-05-11/resolve/main/voice.bin"
+        }
+      ],
+      "required": true,
+      "sampleRate": 24000
+    },
+    {
+      "id": "nemo-es",
+      "kind": "asr",
+      "title": "Reconocimiento de voz",
+      "subtitle": "Escucha tus líneas y compara con el texto",
+      "params": "≈120 M",
+      "languages": [
+        "es"
+      ],
+      "license": "Apache-2.0",
+      "bytes": 131663316,
+      "engine": "nemo-ctc",
+      "sampleRate": 16000,
+      "files": [
+        {
+          "name": "model.int8.onnx",
+          "bytes": 131652445,
+          "sha256": "9539b206ba7cb46231e24eb1f1d7269370bfd45209c549d70e2bfd0e9f3b021a",
+          "url": "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-fast-conformer-ctc-es-1424-int8/resolve/main/model.int8.onnx"
+        },
+        {
+          "name": "tokens.txt",
+          "bytes": 10871,
+          "sha256": "6191b4853e3654f053c42f6fd184ca53b402987aefdd6ff6baa68034d803ee85",
+          "url": "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-fast-conformer-ctc-es-1424-int8/resolve/main/tokens.txt"
+        }
+      ],
+      "required": false
+    }
+  ]
+}

@@ -1,0 +1,46 @@
+# Flutter/Dart
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+build/
+*.iml
+.idea/
+.vscode/
+# iOS
+ios/Pods/
+ios/.symlinks/
+ios/Flutter/Flutter.framework
+ios/Flutter/Flutter.podspec
+ios/Flutter/ephemeral/
+# Android
+android/.gradle/
+android/local.properties
+android/app/debug/
+android/app/profile/
+android/app/release/
+# Local
+*.log
+.DS_Store
+# Model files are downloaded at runtime, never committed
+assets/models/*.onnx
+assets/models/*.bin
+
+# ── Secrets ────────────────────────────────────────────────────────────────
+# There is no app env file: testing-local reads ../backend/.env/testing-local.env
+# (a backend file, not tracked here). A frontend .env is never used; ignore it
+# so a stray copy cannot be committed.
+.env
+# Local-only per-developer overrides (load-env sources it; the Makefile's
+# IOS_DEVELOPMENT_TEAM is read from it). Never committed.
+.env.local
+# Release signing material — vault-only, materialized on a RAM disk.
+# The .p8 path is a placeholder — the directory must stay ignored so a real key
+# can never be committed.
+fastlane/keys/
+*.p8
+*.jks
+*.keystore
+*.p12
+*.mobileprovision
+keystore.properties

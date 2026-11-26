@@ -1,0 +1,14 @@
+{
+  "@@locale": "es",
+  "appTitle": "Ruway",
+  "@appTitle": {"description": "App name."},
+  "libraryTagline": "Tu escenario portátil",
+  "@libraryTagline": {"description": "Tagline under the app name."},
+  "commonOk": "Aceptar",
+  "commonCancel": "Cancelar",
+  "commonDownload": "Descargar",
+  "commonNotNow": "Ahora no",
+  "commonReady": "Listo",
+  "commonSave": "Guardar",
+  "commonBack": "Volver"
+}

@@ -1,0 +1,34 @@
+# Ruway frontend — agent rules
+
+The Flutter app **Ruway** (`com.qallariy.ruway`). No backend today; the Makefile
+and env vocabulary already match Samay/Hakuy so `../backend` drops in.
+
+## Commands
+- Run: `make dev` (booted simulator) or `make dev DEVICE=<id>`.
+- Build/install: `make build TARGET=simulator|ios|android`, then `make install`.
+- Gates: `make analyze`, `make test`, `make check`.
+- Run: `make dev ENV=testing-local`. Install: `make build-install ENV=testing-local TARGET=…`.
+- Benchmark: `BENCH_DIR=<dir> bash scripts/bench.sh`.
+- **The Makefile is Samay's, verbatim.** Do not add targets; extras go in `scripts/`.
+
+## Rules
+- Everything runs on device. The only runtime network call is the model download
+  described by `assets/models/manifest.json`; never add another.
+- Model files are never committed. Only the manifest is in the repo.
+- Speech is sherpa-onnx (`OfflineTts`, `OfflineRecognizer`); do not add a second
+  inference stack.
+- **Playback has exactly one loop** (`PlaybackController._runLoop`) and it stops
+  only for: line finished, user pause, user seek. Never add a fourth reason;
+  `test/playback_controller_test.dart` pins this.
+- The script parser, scorer and settings are pure Dart with tests in `test/`;
+  keep them free of Flutter imports.
+- Colors come from `lib/core/design_tokens/app_colors.dart`; ornament drawing is
+  `CustomPainter` under `lib/shared/ornaments/`. No image assets for chrome.
+- Cast pastels are assigned by index from `AppColors.castPastels`.
+- Release material is vault-only (`tools/release-secrets.sh`); nothing signed is
+  ever committed. Run `make secrets-check` before proposing a commit.
+- Never kill the user's `make dev`; ask them to press `r`/`R`.
+
+## Layout
+`lib/core/*` · `lib/features/*` · `lib/shared/ornaments/*` · `docs/` ·
+`tools/` (init, doctor, secrets, hooks, release) · `test/` (Dart + static gates).

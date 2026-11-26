@@ -1,0 +1,87 @@
+name: ruway
+description: "Ruway — on-device rehearsal for plays."
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.12.1
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+
+  # ── On-device speech (TTS + ASR + VAD, FFI) ──────────────
+  sherpa_onnx: ^2.0.3
+
+  # ── State / navigation ───────────────────────────────────
+  flutter_riverpod: ^3.5.0
+  go_router: ^18.1.4
+
+  # ── Audio in/out ─────────────────────────────────────────
+  record: ^7.2.0
+  just_audio: ^0.10.6
+  audio_session: ^0.2.4
+
+  # ── Storage / platform ───────────────────────────────────
+  path_provider: ^2.1.6
+  shared_preferences: ^2.5.6
+  flutter_local_notifications: ^22.3.2
+  permission_handler: ^12.0.3
+  file_picker: ^13.4.1
+
+  # ── Utils ────────────────────────────────────────────────
+  http: ^1.4.0
+  crypto: ^3.0.7
+  intl: ^0.20.2
+  uuid: ^4.5.1
+  cupertino_icons: ^1.0.8
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  flutter_launcher_icons: ^0.14.3
+  integration_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true
+  generate: true
+
+  assets:
+    - assets/icons/
+    - assets/models/
+    - assets/scripts/
+    - assets/fonts/
+
+  fonts:
+    - family: Playfair Display
+      fonts:
+        - asset: assets/fonts/PlayfairDisplay-Variable.ttf
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter-Variable.ttf
+    - family: Quicksand
+      fonts:
+        - asset: assets/fonts/Quicksand-Variable.ttf
+
+flutter_launcher_icons:
+  android: true
+  ios: true
+  min_sdk_android: 21
+
+  # The mark on the dark stage ground: the primary icon.
+  image_path: "assets/icons/app_icon.png"
+  remove_alpha_ios: true
+  background_color_ios: "#0B0A14"
+
+  # The same mark on parchment, for iOS light/dark icon variants.
+  image_path_ios_dark_transparent: "assets/icons/app_icon_dark.png"
+
+  # Android adaptive icon: the mark floats on its own checker, so the
+  # foreground is the mark alone (with a safe-zone margin) over a dark ground.
+  adaptive_icon_background: "#0B0A14"
+  adaptive_icon_foreground: "assets/icons/app_icon_foreground.png"
+  adaptive_icon_monochrome: "assets/icons/app_icon_monochrome.png"

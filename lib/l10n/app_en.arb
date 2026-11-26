@@ -1,0 +1,18 @@
+{
+  "@@locale": "en",
+  "appTitle": "Ruway",
+  "@appTitle": {
+    "description": "App name."
+  },
+  "libraryTagline": "Your portable stage",
+  "@libraryTagline": {
+    "description": "Tagline under the app name."
+  },
+  "commonOk": "OK",
+  "commonCancel": "Cancel",
+  "commonDownload": "Download",
+  "commonNotNow": "Not now",
+  "commonReady": "Done",
+  "commonSave": "Save",
+  "commonBack": "Back"
+}

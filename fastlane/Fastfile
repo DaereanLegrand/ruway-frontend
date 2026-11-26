@@ -1,0 +1,291 @@
+# =============================================================================
+# Ruway — fastlane iOS + Android lanes.
+#
+# The Makefile is the ONLY fastlane entrypoint:
+#
+#   make build TARGET=ios-adhoc              → fastlane ios adhoc_local
+#   make deploy TARGET=ios   TRACK=internal  → fastlane ios track_internal
+#   make deploy TARGET=ios   TRACK=external  → fastlane ios track_external
+#   make deploy TARGET=ios   TRACK=prod      → fastlane ios track_prod
+#   make deploy TARGET=android TRACK=…        → fastlane android track_play
+#
+# iOS signing has ONE source: the release material mounted on the Makefile's
+# $(RAM_DIR) (distribution cert .p12 + provisioning profile + ExportOptions.plist),
+# imported by the operator's out-of-band release tooling before `make build`.
+# `make build ENV=… TARGET=ios` then runs `flutter build ipa
+# --export-options-plist`. There is NO fastlane `match`.
+#
+# CREDENTIALS are read from the environment; `assert_credentials_configured!`
+# fails fast when a value is missing or still the §3.3 placeholder.
+# =============================================================================
+require "xcodeproj"
+require "shellwords"
+require "plist"
+require "fileutils"
+
+default_platform(:ios)
+
+# §3.3 placeholder values — the "not configured" markers. Do NOT change.
+REQUIRED_ASC_UPLOAD_ENV = {
+  "APP_STORE_CONNECT_API_KEY_ID" => "AAAAAAAAAA",
+  "APP_STORE_CONNECT_API_ISSUER_ID" => "00000000-0000-0000-0000-000000000000",
+  "APP_STORE_CONNECT_API_KEY" => "fastlane/keys/AppStoreConnect_AAAAAAAAAA.p8"
+}.freeze
+
+REQUIRED_ANDROID_UPLOAD_ENV = {
+  "PLAY_SERVICE_ACCOUNT_JSON" => "fastlane/keys/google-play-service-account.json"
+}.freeze
+
+# Abort the lane unless every credential is set AND not equal to its §3.3
+# placeholder; the path-only credential files (.p8 for ASC, JSON key for Google
+# Play) must exist once their env value is real.
+def assert_credentials_configured!(creds)
+  missing = creds.select do |name, placeholder|
+    ENV[name].to_s.empty? || ENV[name].to_s == placeholder
+  end.keys
+
+  credential_files = {
+    "APP_STORE_CONNECT_API_KEY" => "download the .p8 from App Store Connect → Users and Access → Keys (never commit it; fastlane/keys/ is gitignored)",
+    "PLAY_SERVICE_ACCOUNT_JSON" => "download the key JSON from Google Cloud Console → IAM & Admin → Service Accounts → Keys (never commit it; fastlane/keys/ is gitignored)"
+  }
+  credential_files.each do |env_name, hint|
+    next unless creds.key?(env_name)
+    next if missing.include?(env_name)
+    path = ENV[env_name].to_s
+    next if path.empty? || File.exist?(path)
+    UI.user_error!("#{env_name} file not found at '#{path}' — #{hint}")
+  end
+
+  unless missing.empty?
+    UI.user_error!("credentials not configured (placeholders): #{missing.join(', ')} — replace the §3.3 placeholder values in your environment (developer env, never the repo) before running this lane. See fastlane/README.md.")
+  end
+end
+
+def app_store_connect_key
+  app_store_connect_api_key(
+    key_id: ENV["APP_STORE_CONNECT_API_KEY_ID"],
+    issuer_id: ENV["APP_STORE_CONNECT_API_ISSUER_ID"],
+    key_filepath: ENV["APP_STORE_CONNECT_API_KEY"]
+  )
+end
+
+# Compile-time dart-defines for the ad-hoc build (I-34/M-13 contract:
+# SUPABASE_URL + SUPABASE_ANON_KEY via String.fromEnvironment; unset vars are
+# simply not passed).
+def dart_defines
+  %w[SUPABASE_URL SUPABASE_ANON_KEY].filter_map do |key|
+    "--dart-define=#{key}=#{ENV[key]}" unless ENV[key].to_s.empty?
+  end
+end
+
+# Build the release IPA with an explicit ExportOptions.plist (method + teamID;
+# the archive's signing identity is matched at export). Returns the IPA path.
+# NOTE: fastlane runs lanes chdir'd into fastlane/, so repo-root paths are
+# `../`-relative.
+def build_ios_ipa_with_export(plist_path)
+  defines = dart_defines
+  sh("flutter build ipa --release --export-options-plist #{plist_path} #{defines.join(' ')}")
+  ipa = Dir.glob(File.join(Dir.pwd, "..", "build", "ios", "ipa", "*.ipa")).first
+  UI.user_error!("No IPA found under build/ios/ipa — did 'flutter build ipa' succeed?") if ipa.nil?
+  ipa
+end
+
+# The already-built artifact from the Makefile build step (`make build
+# ENV=… TARGET=…`). fastlane runs chdir'd into fastlane/, so repo-root paths are
+# `../`-relative.
+def prebuilt_ios_ipa
+  ipa = Dir.glob(File.join(Dir.pwd, "..", "build", "ios", "ipa", "*.ipa")).first
+  UI.user_error!("No IPA under build/ios/ipa — build it first: make build ENV=… TARGET=ios TRACK=…") if ipa.nil?
+  ipa
+end
+
+def prebuilt_android_aab
+  # Flavor follows the release environment set by the Makefile; the AAB name
+  # embeds the flavor. The testing env is built as the "dev" flavor (AGP
+  # reserves product-flavor names starting with "test"), so it must be mapped
+  # here too or the upload looks for testingRelease/ and never finds the AAB.
+  env = ENV.fetch("ENV", "prod")
+  flavor = env == "testing" ? "dev" : env
+  rel = "#{flavor}Release/app-#{flavor}-release.aab"
+  aab = File.expand_path("../build/app/outputs/bundle/#{rel}", Dir.pwd)
+  UI.user_error!("No AAB at build/app/outputs/bundle/#{rel} — build it first: make build ENV=#{env} TARGET=android TRACK=…") unless File.exist?(aab)
+  aab
+end
+
+# Changelog / "What to Test" for TestFlight uploads — read from the store copy
+# so the upload lanes never block on an interactive prompt.
+def beta_changelog
+  path = File.join(Dir.pwd, "metadata", "en-US", "release_notes.txt")
+  File.exist?(path) ? File.read(path).strip : "Open beta build."
+end
+
+platform :ios do
+  # The Runner target's pbxproj keeps the §3.3 placeholders (Manual signing,
+  # DEVELOPMENT_TEAM = XXXXXXXXXX, empty PROVISIONING_PROFILE_SPECIFIER — the
+  # opt-008 contract). This lane patches the REAL team + the installed
+  # profile's specifier for the build and restores the placeholders
+  # crash-safely (ensure).
+  def patch_signing_for_build(team, profile_name)
+    project = Xcodeproj::Project.open("../ios/Runner.xcodeproj")
+    target = project.targets.find { |t| t.name == "Runner" }
+    UI.user_error!("Runner target not found in ios/Runner.xcodeproj") if target.nil?
+    target.build_configurations.each do |c|
+      c.build_settings["DEVELOPMENT_TEAM"] = team
+      c.build_settings["PROVISIONING_PROFILE_SPECIFIER"] = profile_name
+      # The Ad Hoc profile carries the team's DISTRIBUTION certificate, so
+      # the archive must sign with the "Apple Distribution" identity (the
+      # template default "Apple Development" cert 57TPCB9487 is not in the
+      # profile → "doesn't include signing certificate").
+      c.build_settings["CODE_SIGN_IDENTITY"] = "Apple Distribution"
+    end
+    project.save
+    target
+  end
+
+  # [Name, UUID] of the installed profile matching team + com.qallariy.ruway.
+  # Prefer a profile that actually carries the capabilities the app requests
+  # (aps-environment, then Sign in with Apple). The first glob match is not
+  # necessarily the newest or the most capable profile.
+  def installed_signing_profile(team)
+    dir = File.expand_path("~/Library/Developer/Xcode/UserData/Provisioning Profiles")
+    unless File.directory?(dir)
+      UI.user_error!("Provisioning profile directory not found: #{dir} (Xcode 16+ location — Xcode 26 is required). Install the profile first: download it from the Developer Portal and double-click the .mobileprovision.")
+    end
+    matches = []
+    Dir.glob(File.join(dir, "*.mobileprovision")).each do |path|
+      xml = `security cms -D -i #{Shellwords.escape(path)} 2>/dev/null`
+      plist = Plist.parse_xml(xml)
+      next unless plist && plist["Entitlements"]
+      ent = plist["Entitlements"]
+      next unless ent["application-identifier"] == "#{team}.com.qallariy.ruway"
+      matches << {
+        name: plist["Name"],
+        uuid: plist["UUID"],
+        aps: ent["aps-environment"],
+        apple: ent["com.apple.developer.applesignin"]
+      }
+    end
+    return nil if matches.empty?
+    adhoc = matches.select { |m| m[:name].to_s =~ /ad.?hoc/i }
+    best = adhoc.find { |m| m[:aps] && m[:apple] } ||
+           adhoc.find { |m| m[:aps] } ||
+           adhoc.first ||
+           matches.find { |m| m[:aps] && m[:apple] } ||
+           matches.find { |m| m[:aps] } ||
+           matches.first
+    [best[:name], best[:uuid]]
+  end
+
+  desc "Build a signed ad-hoc IPA for on-device installs (make build TARGET=ios-adhoc → make install TARGET=ios-adhoc). No store upload. Signs with the developer's enrolled team from $IOS_DEVELOPMENT_TEAM (gitignored .env.local) and the installed provisioning profile for com.qallariy.ruway; the tracked pbxproj keeps its §3.3 placeholders — team + profile specifier are patched for this build and restored crash-safely."
+  lane :adhoc_local do
+    team = ENV["IOS_DEVELOPMENT_TEAM"].to_s
+    if team.empty? || team == "XXXXXXXXXX"
+      UI.user_error!("IOS_DEVELOPMENT_TEAM is not set to a real team — add it to ./.env.local (never committed), e.g. IOS_DEVELOPMENT_TEAM=XXXXXXXXXX (`security find-identity -v -p codesigning`).")
+    end
+
+    # A previous `flutter build ios --no-codesign` / `--config-only` leaves
+    # CODE_SIGNING_ALLOWED = NO in the committed Flutter xcconfigs — the
+    # archive then builds UNSIGNED and the export cannot re-sign it ("No
+    # Accounts" / "No profiles"). Strip the overrides so the archive signs.
+    %w[Debug Release Profile].each do |cfg|
+      path = File.expand_path("../ios/Flutter/#{cfg}.xcconfig", Dir.pwd)
+      next unless File.exist?(path)
+      cleaned = File.readlines(path).reject { |l| l =~ /^CODE_SIGNING_(ALLOWED|REQUIRED) = NO/ }
+      File.write(path, cleaned.join)
+    end
+
+    profile = installed_signing_profile(team)
+    if profile.nil?
+      UI.user_error!("No provisioning profile installed for #{team}.com.qallariy.ruway in ~/Library/Developer/Xcode/UserData/Provisioning Profiles (the Xcode 16+ location — Xcode 26 is required; the legacy ~/Library/MobileDevice/... path is NOT supported). Download an Ad Hoc (or Development) profile from the Developer Portal (developer.apple.com → Certificates, Identifiers & Profiles → Profiles → Ad Hoc → com.qallariy.ruway → your device) and install it by double-clicking the .mobileprovision (Xcode installs it into the path above) — then rerun.")
+    end
+    profile_name, profile_uuid = profile
+
+    # Byte-level backup so the tracked pbxproj is restored EXACTLY: the
+    # xcodeproj gem rewrites the file (objectVersion, SPM refs) on save, which
+    # would otherwise leave a spurious diff after every ad-hoc build.
+    pbx = File.expand_path("../ios/Runner.xcodeproj/project.pbxproj", Dir.pwd)
+    backup = "#{pbx}.adhoc.bak"
+    FileUtils.cp(pbx, backup)
+    patch_signing_for_build(team, profile_name)
+    begin
+      plist_path = File.expand_path("../ios/ExportOptions.plist", Dir.pwd)
+      File.write(plist_path, <<~XML)
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        <plist version="1.0">
+        <dict>
+          <key>method</key>
+          <string>ad-hoc</string>
+          <key>teamID</key>
+          <string>#{team}</string>
+          <key>provisioningProfiles</key>
+          <dict>
+            <key>com.qallariy.ruway</key>
+            <string>#{profile_uuid}</string>
+          </dict>
+        </dict>
+        </plist>
+      XML
+      ipa = build_ios_ipa_with_export(plist_path)
+      sh("rm #{plist_path}")
+      sh("mv #{ipa} #{File.join(Dir.pwd, "..", "build", "ios", "ipa", "ruway-adhoc.ipa")}")
+      UI.success("Ad-hoc IPA: build/ios/ipa/ruway-adhoc.ipa (team #{team})")
+    ensure
+      FileUtils.cp(backup, pbx)
+      FileUtils.rm_f(backup)
+    end
+  end
+
+  # ── `make deploy` upload lanes (upload the built IPA; no rebuild) ────
+  desc "Upload the built IPA to TestFlight internal testers (TRACK=internal)"
+  lane :track_internal do
+    assert_credentials_configured!(REQUIRED_ASC_UPLOAD_ENV)
+    upload_to_testflight(api_key: app_store_connect_key, ipa: prebuilt_ios_ipa, changelog: beta_changelog)
+  end
+
+  desc "Upload the built IPA to TestFlight external testers (TRACK=external; set TESTFLIGHT_EXTERNAL_GROUPS)"
+  lane :track_external do
+    assert_credentials_configured!(REQUIRED_ASC_UPLOAD_ENV)
+    groups = ENV.fetch("TESTFLIGHT_EXTERNAL_GROUPS", "").split(",").map(&:strip).reject(&:empty?)
+    UI.user_error!("TRACK=external needs TESTFLIGHT_EXTERNAL_GROUPS (comma-separated TestFlight group names).") if groups.empty?
+    upload_to_testflight(
+      api_key: app_store_connect_key,
+      ipa: prebuilt_ios_ipa,
+      changelog: beta_changelog,
+      distribute_external: true,
+      groups: groups
+    )
+  end
+
+  desc "Submit the built IPA to the App Store (TRACK=prod; App Store Connect review)"
+  lane :track_prod do
+    assert_credentials_configured!(REQUIRED_ASC_UPLOAD_ENV)
+    deliver(
+      api_key: app_store_connect_key,
+      ipa: prebuilt_ios_ipa,
+      skip_metadata: true,
+      skip_screenshots: true,
+      force: true
+    )
+  end
+end
+
+platform :android do
+  # ── `make deploy` upload lane (uploads the built AAB; no rebuild) ────
+  desc "Upload the built AAB to a Google Play track ($TRACK: internal|alpha|beta|production)"
+  lane :track_play do
+    assert_credentials_configured!(REQUIRED_ANDROID_UPLOAD_ENV)
+    track = ENV["TRACK"].to_s
+    UI.user_error!("TRACK must be internal, alpha, beta or production (got '#{track}').") unless %w[internal alpha beta production].include?(track)
+    supply(
+      track: track,
+      aab: prebuilt_android_aab,
+      package_name: "com.qallariy.ruway",
+      json_key: ENV["PLAY_SERVICE_ACCOUNT_JSON"],
+      skip_upload_metadata: true,
+      skip_upload_screenshots: true,
+      skip_upload_images: true,
+      skip_upload_apk: true
+    )
+  end
+end
