@@ -27,8 +27,10 @@ final routerProvider = GoRouter(
       routes: [
         GoRoute(
           path: 'script',
-          builder: (_, state) =>
-              ScriptScreen(playId: state.pathParameters['id']!),
+          builder: (_, state) => ScriptScreen(
+            playId: state.pathParameters['id']!,
+            startCueId: state.uri.queryParameters['cue'],
+          ),
         ),
       ],
     ),

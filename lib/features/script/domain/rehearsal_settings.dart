@@ -20,11 +20,8 @@ enum MyTurn {
   /// Speak my line too (a plain listen-through).
   spoken,
 
-  /// Stop and wait for me, with no microphone: a silent cue.
+  /// Stop and wait for me: a silent cue.
   hold,
-
-  /// Open the microphone, listen, score, then advance.
-  listen,
 }
 
 @immutable
@@ -46,11 +43,8 @@ class RehearsalSettings {
   /// Show / read the stage directions.
   final bool showDirections;
 
-  /// What happens on my lines: spoken, held, or listened to.
+  /// What happens on my lines: spoken or held.
   final MyTurn myTurn;
-
-  /// Listen to the microphone on my lines (derived).
-  bool get recognizeMine => myTurn == MyTurn.listen;
 
   /// Cog-level speed override. Null means "use the speed the script asks for",
   /// which is what most plays want; a message can still override either.
@@ -99,10 +93,7 @@ class RehearsalSettings {
       showSpeakers: json['showSpeakers'] as bool? ?? true,
       showDirections: json['showDirections'] as bool? ?? true,
       myTurn: MyTurn.values.firstWhere(
-        (v) =>
-            v.name == json['myTurn'] ||
-            // Back-compat with the pre-`myTurn` boolean.
-            (v == MyTurn.listen && json['recognizeMine'] == true),
+        (v) => v.name == json['myTurn'],
         orElse: () => MyTurn.hold,
       ),
       speed: (json['speed'] as num?)?.toDouble(),
@@ -130,12 +121,6 @@ class RehearsalSettings {
         text: TextVisibility.exceptMine,
         myTurn: MyTurn.hold,
       ),
-    ),
-    RehearsalPreset(
-      title: 'Con micrófono',
-      description:
-          'Dices tus líneas, se transcriben y se comparan con el guion.',
-      settings: RehearsalSettings(myTurn: MyTurn.listen),
     ),
   ];
 }

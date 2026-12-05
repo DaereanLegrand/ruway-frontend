@@ -1,15 +1,31 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'core/debug/log.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
 import 'features/models/providers/models_provider.dart';
-import 'shared/ornaments/download_rings.dart';
 
 void main() {
+  final t = dtimer('app.startup');
   WidgetsFlutterBinding.ensureInitialized();
+  t('binding initialized');
+  // A UI-isolate heartbeat: if the main isolate is blocked (a synchronous
+  // native/big-File call), these stop printing. Watching the gap between them
+  // proves or disproves a freeze and measures how long it lasted. Debug only.
+  if (kDebugMode) {
+    var beat = 0;
+    Timer.periodic(const Duration(milliseconds: 250), (_) {
+      dlog('heartbeat', 'tick ${beat++}');
+    });
+    t('heartbeat started');
+  }
   runApp(const ProviderScope(child: RuwayApp()));
+  t('runApp called');
 }
 
 class RuwayApp extends ConsumerWidget {
@@ -33,14 +49,6 @@ class RuwayApp extends ConsumerWidget {
         return Stack(
           children: [
             ?child,
-            // The download indicator floats over every route, top-right,
-            // below the status bar. Screens reserve that corner (see
-            // `kDownloadRingsGutter`) so it never covers a control.
-            Positioned(
-              top: MediaQuery.paddingOf(context).top + 8,
-              right: 16,
-              child: const DownloadRings(),
-            ),
             const _DownloadNotifier(),
           ],
         );
@@ -69,12 +77,9 @@ class _DownloadNotifierState extends ConsumerState<_DownloadNotifier> {
       if (messenger == null) return;
       switch (next.phase) {
         case DownloadPhase.done:
-          messenger.showSnackBar(
-            const SnackBar(
-              content: Text('Modelos listos. Ya puedes ensayar sin conexión.'),
-            ),
-          );
-          ref.read(downloadControllerProvider.notifier).acknowledge();
+          // The home screen owns the "Voces listas" banner and acknowledges the
+          // run there, so nothing is shown globally for a success.
+          break;
         case DownloadPhase.failed:
           messenger.showSnackBar(
             SnackBar(

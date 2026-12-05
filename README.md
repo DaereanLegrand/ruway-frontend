@@ -2,10 +2,10 @@
 
 Flutter app (`ruway`, `com.qallariy.ruway`) — on-device rehearsal for plays.
 
-Paste a script, cast a voice per character, then read or rehearse it as a
-conversation: every line is a message, the line being played is lit, and your
-own lines glow because it is your turn. Speech synthesis and recognition both
-run on the device; nothing is uploaded and there is no backend.
+Create a play, add each scene's script, cast a voice per character, then read
+or rehearse it as a conversation: every line is a message, the line being played
+is lit, and your own lines glow because it is your turn. Speech synthesis runs on
+the device; nothing is uploaded and there is no backend.
 
 ## Make
 
@@ -31,9 +31,8 @@ Ruway has no backend yet; the vocabulary is in place so one drops in unchanged
 | Part | Model | Params | Size |
 |---|---|---|---|
 | Voice | Supertonic 3 int8 (sherpa-onnx) | ≈99 M | 145 MB |
-| Ears | NeMo FastConformer CTC ES int8 (sherpa-onnx) | ≈120 M | 132 MB |
 
-Both are downloaded once, on consent, into ApplicationSupport and verified by
+It is downloaded once, on consent, into ApplicationSupport and verified by
 SHA-256 before use. Numbers: `docs/BENCHMARK.md`.
 
 ## Docs

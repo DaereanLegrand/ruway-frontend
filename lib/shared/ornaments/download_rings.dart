@@ -3,160 +3,123 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/debug/log.dart';
 import '../../core/design_tokens/app_colors.dart';
 import '../../core/design_tokens/app_typography.dart';
 import '../../features/models/model_downloader.dart';
 import '../../features/models/model_manifest.dart';
 import '../../features/models/providers/models_provider.dart';
+import '../widgets/app_spinner.dart';
 
-/// Width a screen must keep free at the top-right so [DownloadRings] never
-/// sits on top of a control.
-const double kDownloadRingsGutter = 56;
-
-/// Two models, two rings. Nothing else.
+/// The model download button: one ring that fills as the voice model downloads
+/// and then disappears for good once it is installed.
 ///
-/// The outer ring is the voice pack, the inner ring the recognition pack. Each
-/// ring fills once, from 0 to 1, and then stays full — there is no aggregate
-/// ring, no per-file ring, and no ring that restarts when the next pack begins.
-class DownloadRings extends ConsumerWidget {
-  const DownloadRings({super.key, this.size = 40});
+/// There is exactly one pack, so there is exactly one ring. Before a download
+/// starts the ring is empty; while it runs it fills; when the pack is installed
+/// the whole widget renders nothing.
+class ModelDownloadButton extends ConsumerWidget {
+  const ModelDownloadButton({super.key, this.size = 40});
 
   final double size;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final sheetOpen = ref.watch(modalSheetOpenProvider);
     final manifest = ref.watch(modelManifestProvider).value;
     final installed =
         ref.watch(installedPacksProvider).value ?? const <String>{};
     final download = ref.watch(downloadControllerProvider);
 
-    if (manifest == null) return const SizedBox.shrink();
+    final pack = manifest?.byKind(ModelKind.tts);
+    if (pack == null) return const SizedBox.shrink();
+    if (installed.contains(pack.id)) return const SizedBox.shrink();
 
-    final tts = manifest.byKind(ModelKind.tts);
-    final asr = manifest.byKind(ModelKind.asr);
-    if (tts == null || asr == null) return const SizedBox.shrink();
-
-    final ttsProgress = _progressOf(tts, installed, download);
-    final asrProgress = _progressOf(asr, installed, download);
-    final allDone = ttsProgress >= 1 && asrProgress >= 1;
-
-    return ValueListenableBuilder<bool>(
-      valueListenable: sheetOpen,
-      builder: (context, open, _) {
-        if (open) return const SizedBox.shrink();
-        // Nothing to report once both packs are installed: no idle dot.
-        if (allDone) return const SizedBox.shrink();
-        return Semantics(
-          button: true,
-          label:
-              'Modelos: voz ${(ttsProgress * 100).round()} por ciento, '
-              'reconocimiento ${(asrProgress * 100).round()} por ciento',
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () => showDownloadSheet(context),
-            child: SizedBox(
-              width: size,
-              height: size,
-              child: CustomPaint(
-                painter: _TwoRingsPainter(
-                  outer: ttsProgress,
-                  inner: asrProgress,
-                  active: download.isRunning,
-                ),
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  /// One number per model: installed = 1, downloading = its own fraction,
-  /// otherwise 0. A pack that is finished stays at 1 while the other one runs.
-  static double _progressOf(
-    ModelPack pack,
-    Set<String> installed,
-    DownloadState download,
-  ) {
-    if (installed.contains(pack.id)) return 1;
     final live = download.packs[pack.id];
-    if (live == null) return 0;
-    if (live.finished) return 1;
-    return live.fraction.clamp(0.0, 1.0);
+    final progress = live == null
+        ? 0.0
+        : (live.finished ? 1.0 : live.fraction.clamp(0.0, 1.0));
+
+    dlog('ring', 'build progress=${(progress * 100).round()}% active=${download.isRunning}');
+    return Semantics(
+      button: true,
+      label: 'Descargar las voces: ${(progress * 100).round()} por ciento',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          dlog('ring', 'TAP (download running=${download.isRunning})');
+          showDownloadSheet(context);
+        },
+        child: SizedBox.square(
+          dimension: size,
+          child: CustomPaint(
+            painter: _RingPainter(progress: progress, active: download.isRunning),
+          ),
+        ),
+      ),
+    );
   }
 }
 
-class _TwoRingsPainter extends CustomPainter {
-  const _TwoRingsPainter({
-    required this.outer,
-    required this.inner,
-    required this.active,
-  });
+class _RingPainter extends CustomPainter {
+  const _RingPainter({required this.progress, required this.active});
 
-  /// Voice pack, 0…1.
-  final double outer;
-
-  /// Recognition pack, 0…1.
-  final double inner;
-
+  final double progress;
   final bool active;
 
   @override
   void paint(Canvas canvas, Size size) {
     final center = size.center(Offset.zero);
-    final outerRadius = size.width / 2 - 2;
-    final innerRadius = outerRadius - 6.5;
+    final radius = size.width / 2 - 3;
 
-    final track = Paint()
-      ..color = AppColors.hairline
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.8;
-
-    canvas.drawCircle(center, outerRadius, track);
-    canvas.drawCircle(center, innerRadius, track);
-
-    final arc = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.8
-      ..strokeCap = StrokeCap.round;
-
-    // Outer: voice. Gilt.
-    arc.color = outer >= 1 ? AppColors.success : AppColors.gilt;
-    canvas.drawArc(
-      Rect.fromCircle(center: center, radius: outerRadius),
-      -math.pi / 2,
-      math.pi * 2 * outer,
-      false,
-      arc,
+    // A clearly visible track, so the control always reads as a ring and not a
+    // lone dot even at 0 % progress on the dark stage.
+    canvas.drawCircle(
+      center,
+      radius,
+      Paint()
+        ..color = AppColors.border.withValues(alpha: 0.7)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3,
     );
-
-    // Inner: recognition. Cyan.
-    arc.color = inner >= 1 ? AppColors.success : AppColors.pastelCyan;
     canvas.drawArc(
-      Rect.fromCircle(center: center, radius: innerRadius),
+      Rect.fromCircle(center: center, radius: radius),
       -math.pi / 2,
-      math.pi * 2 * inner,
+      math.pi * 2 * progress.clamp(0.0, 1.0),
       false,
-      arc,
+      Paint()
+        ..color = AppColors.gilt
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3
+        ..strokeCap = StrokeCap.round,
     );
-
-    if (active && outer < 1) {
-      canvas.drawCircle(
-        center,
-        2.2,
-        Paint()..color = AppColors.gilt.withValues(alpha: 0.9),
-      );
-    }
+    // The download glyph sits in the middle in every state, so the button is
+    // recognisable as "download" whether idle or running.
+    final icon = Icons.download_rounded;
+    final painter = TextPainter(
+      textDirection: TextDirection.ltr,
+      text: TextSpan(
+        text: String.fromCharCode(icon.codePoint),
+        style: TextStyle(
+          fontSize: 16,
+          fontFamily: icon.fontFamily,
+          package: icon.fontPackage,
+          color: active ? AppColors.gilt : AppColors.parchmentMuted,
+        ),
+      ),
+    )..layout();
+    painter.paint(
+      canvas,
+      center - Offset(painter.width / 2, painter.height / 2),
+    );
   }
 
   @override
-  bool shouldRepaint(_TwoRingsPainter old) =>
-      old.outer != outer || old.inner != inner || old.active != active;
+  bool shouldRepaint(_RingPainter old) =>
+      old.progress != progress || old.active != active;
 }
 
-/// The sheet behind the rings: exactly two models, two bars, two actions.
+/// The sheet behind the ring: the voice model, one bar, one action.
 Future<void> showDownloadSheet(BuildContext context) {
+  dlog('sheet', 'showDownloadSheet requested');
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -174,28 +137,17 @@ class DownloadSheet extends ConsumerStatefulWidget {
 
 class _DownloadSheetState extends ConsumerState<DownloadSheet> {
   @override
-  void initState() {
-    super.initState();
-    ref.read(modalSheetOpenProvider).value = true;
-  }
-
-  @override
-  void dispose() {
-    ref.read(modalSheetOpenProvider).value = false;
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
     final manifest = ref.watch(modelManifestProvider).value;
     final installed =
         ref.watch(installedPacksProvider).value ?? const <String>{};
     final download = ref.watch(downloadControllerProvider);
+    dlog('sheet', 'build phase=${download.phase} installed=$installed');
 
     if (manifest == null) {
       return const SizedBox(
         height: 120,
-        child: Center(child: CircularProgressIndicator()),
+        child: AppLoading(),
       );
     }
 
@@ -235,9 +187,11 @@ class _DownloadSheetState extends ConsumerState<DownloadSheet> {
                 children: [
                   Expanded(
                     child: OutlinedButton(
-                      onPressed: () => ref
-                          .read(downloadControllerProvider.notifier)
-                          .cancel(),
+                      onPressed: tlog('downloadSheet.cancel', () {
+                        ref
+                            .read(downloadControllerProvider.notifier)
+                            .cancel();
+                      }),
                       child: const Text('Cancelar'),
                     ),
                   ),
@@ -247,12 +201,12 @@ class _DownloadSheetState extends ConsumerState<DownloadSheet> {
               SizedBox(
                 width: double.infinity,
                 child: FilledButton(
-                  onPressed: () async {
+                  onPressed: tlog('downloadSheet.download', () async {
                     final ok = await ref
                         .read(downloadControllerProvider.notifier)
                         .downloadAll();
                     if (context.mounted && ok) Navigator.of(context).pop();
-                  },
+                  }),
                   child: const Text('Descargar'),
                 ),
               )
@@ -260,7 +214,10 @@ class _DownloadSheetState extends ConsumerState<DownloadSheet> {
               SizedBox(
                 width: double.infinity,
                 child: FilledButton(
-                  onPressed: () => Navigator.of(context).pop(),
+                  onPressed: tlog(
+                    'downloadSheet.done',
+                    () => Navigator.of(context).pop(),
+                  ),
                   child: const Text('Listo'),
                 ),
               ),
@@ -301,14 +258,13 @@ class _ModelBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isVoice = pack.kind == ModelKind.tts;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           children: [
             Icon(
-              isVoice ? Icons.record_voice_over_rounded : Icons.hearing_rounded,
+              Icons.record_voice_over_rounded,
               size: 18,
               color: installed ? AppColors.success : AppColors.gilt,
             ),
@@ -335,17 +291,13 @@ class _ModelBar extends StatelessWidget {
           child: LinearProgressIndicator(
             value: progress,
             minHeight: 6,
-            color: installed
-                ? AppColors.success
-                : (isVoice ? AppColors.gilt : AppColors.pastelCyan),
+            color: installed ? AppColors.success : AppColors.gilt,
             backgroundColor: AppColors.stageInkAlt,
           ),
         ),
         const SizedBox(height: 6),
         Text(
-          installed
-              ? '${formatBytes(pack.bytes)} · ${pack.subtitle}'
-              : _status(pack),
+          installed ? '${formatBytes(pack.bytes)} · ${pack.subtitle}' : _status(),
           style: AppTypography.bodySmall.copyWith(color: AppColors.muted),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
@@ -354,7 +306,7 @@ class _ModelBar extends StatelessWidget {
     );
   }
 
-  String _status(ModelPack pack) {
+  String _status() {
     if (live == null) {
       return '${formatBytes(pack.bytes)} · ${pack.subtitle}';
     }

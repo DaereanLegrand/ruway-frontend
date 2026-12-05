@@ -1,21 +1,28 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/design_tokens/app_colors.dart';
 import '../../../core/design_tokens/app_sizes.dart';
 import '../../../core/design_tokens/app_typography.dart';
+import '../../../core/debug/log.dart';
 import '../../../core/router/route_paths.dart';
 import '../../../shared/ornaments/download_rings.dart';
 import '../../../shared/ornaments/theatre_ornaments.dart';
+import '../../../shared/widgets/app_header.dart';
+import '../../../shared/widgets/app_spinner.dart';
 import '../../../shared/widgets/display_text.dart';
 import '../../models/first_launch.dart';
 import '../../models/model_manifest.dart';
 import '../../models/providers/models_provider.dart';
 import '../../script/domain/script_model.dart';
 import '../../script/providers/library_provider.dart';
+import '../../speech/voice_previewer.dart';
 
+/// The library: the wordmark, "Tus obras:", then every play. The header holds
+/// the model download ring (only while it is missing) and the settings button.
 class LibraryScreen extends ConsumerStatefulWidget {
   const LibraryScreen({super.key});
 
@@ -25,111 +32,146 @@ class LibraryScreen extends ConsumerStatefulWidget {
 
 class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   bool _asked = false;
+  bool _bannerDismissed = false;
+  bool _showReady = false;
+  Timer? _readyTimer;
+
+  /// True until the one-time "download the model?" question is resolved, so the
+  /// floating "Faltan las voces" banner does not duplicate that dialog on the
+  /// very first launch.
+  bool _awaitingFirstLaunch = true;
 
   @override
   void initState() {
     super.initState();
-    // Ask once per install, on the first frame that has a Navigator.
     WidgetsBinding.instance.addPostFrameCallback((_) => _maybeAsk());
+  }
+
+  @override
+  void dispose() {
+    _readyTimer?.cancel();
+    super.dispose();
   }
 
   Future<void> _maybeAsk() async {
     if (_asked) return;
     _asked = true;
-    if (await hasBeenAskedToDownload()) return;
+    if (await hasBeenAskedToDownload()) {
+      if (mounted) setState(() => _awaitingFirstLaunch = false);
+      return;
+    }
     final manifest = await ref.read(modelManifestProvider.future);
     if (!mounted) return;
-    await showFirstLaunchDialog(context, manifest);
+    final wantsDownload = await showFirstLaunchDialog(context, manifest);
+    if (!mounted) return;
+    setState(() => _awaitingFirstLaunch = false);
+    if (wantsDownload) {
+      // Open the same visible download sheet the banner uses, so the progress
+      // is never hidden behind the OS notification prompt.
+      showDownloadSheet(context);
+    }
+  }
+
+  /// Shows the "Voces listas" banner for five seconds after a download
+  /// finishes, then forgets it: once the model is present it never returns.
+  /// It also warms the voice samples in the background isolate so auditions are
+  /// instant — this must never run on the UI isolate.
+  void _onDownloadPhase(DownloadPhase phase) {
+    dlog('library', 'download phase → $phase');
+    if (phase != DownloadPhase.done) return;
+    _readyTimer?.cancel();
+    setState(() => _showReady = true);
+    _readyTimer = Timer(const Duration(seconds: 5), () {
+      if (mounted) setState(() => _showReady = false);
+    });
+    // Clear the run so a later download starts from a clean state.
+    ref.read(downloadControllerProvider.notifier).acknowledge();
+    // Kick the background warm; fire-and-forget, off the UI isolate.
+    unawaited(
+      ref.read(voicePreviewerProvider.future).then((p) {
+        dlog('library', 'warming previewer after download');
+        p?.warm();
+      }),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final library = ref.watch(libraryProvider);
+    final installed =
+        ref.watch(installedPacksProvider).value ?? const <String>{};
+    final manifest = ref.watch(modelManifestProvider).value;
+    final pack = manifest?.byKind(ModelKind.tts);
+    final voiceReady = pack != null && installed.contains(pack.id);
+    dlog(
+      'library',
+      'build: voiceReady=$voiceReady installed=$installed '
+          'manifest=${manifest != null}',
+    );
+
+    ref.listen(downloadControllerProvider, (previous, next) {
+      if (previous?.phase != next.phase) _onDownloadPhase(next.phase);
+    });
+
     return Scaffold(
       body: Stack(
         children: [
-          // The same curtain as every other screen, at the true top edge.
           const TopCurtain(),
-          SafeArea(
-            bottom: false,
+          AppHeaderBar(
+            actions: [
+              // The ring shows only while the voice model is missing, and
+              // disappears for good once it is installed.
+              const ModelDownloadButton(),
+              AppHeaderIconButton(
+                icon: Icons.tune_rounded,
+                tooltip: 'Ajustes y diagnóstico',
+                onPressed: tlog(
+                  'library.settings',
+                  () => context.push(RoutePaths.settings),
+                ),
+              ),
+            ],
             child: ListView(
               padding: const EdgeInsets.fromLTRB(
                 AppSpacing.screenHorizontal,
-                56,
+                AppSpacing.sm,
                 AppSpacing.screenHorizontal,
                 AppSpacing.xxl,
               ),
               children: [
                 Text(
-                  'RUWAY',
-                  style: AppTypography.overline.copyWith(
-                    color: AppColors.gilt,
-                    fontSize: 12,
+                  'Ruway',
+                  style: const TextStyle(
+                    fontFamily: AppTypography.playfairDisplay,
+                    fontSize: 44,
+                    fontWeight: FontWeight.w700,
+                    height: 1.05,
+                    color: AppColors.parchment,
                   ),
                 ),
-                const SizedBox(height: 6),
-                PlayTitle(
-                  'Tu escenario\nportátil',
-                  style: AppTypography.displayLarge.copyWith(fontSize: 36),
-                  maxLines: 4,
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  'Lee y ensaya obras completas con voces en tu dispositivo. Sin conexión, sin subir tus guiones.',
-                  style: AppTypography.bodyLarge.copyWith(
-                    color: AppColors.parchmentMuted,
-                  ),
-                ),
-                const SizedBox(height: 22),
-                const ProsceniumArch(),
-                const SizedBox(height: 18),
-                const _ModelsCard(),
-                const SizedBox(height: 18),
+                const SizedBox(height: 20),
                 Row(
                   children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          minimumSize: const Size(0, 56),
-                        ),
-                        onPressed: () => _importFromClipboard(context, ref),
-                        icon: const Icon(Icons.content_paste_rounded, size: 18),
-                        label: const Text(
-                          'Pegar guion',
-                          maxLines: 2,
-                          textAlign: TextAlign.center,
-                        ),
+                    Text(
+                      'Tus obras:',
+                      style: AppTypography.displaySmall.copyWith(
+                        color: AppColors.parchment,
                       ),
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: FilledButton.icon(
-                        style: FilledButton.styleFrom(
-                          minimumSize: const Size(0, 56),
-                        ),
-                        onPressed: () => _addSample(context, ref),
-                        icon: const Icon(Icons.auto_stories_rounded, size: 18),
-                        label: const Text(
-                          'Obra de ejemplo',
-                          maxLines: 2,
-                          textAlign: TextAlign.center,
-                        ),
-                      ),
+                    const Spacer(),
+                    IconButton(
+                      tooltip: 'Nueva obra',
+                      onPressed: tlog('library.newPlay', _createPlay),
+                      icon: const Icon(Icons.add_rounded),
+                      color: AppColors.parchment,
                     ),
                   ],
                 ),
-                const SizedBox(height: 28),
-                Text(
-                  'TUS OBRAS',
-                  style: AppTypography.overline.copyWith(
-                    color: AppColors.muted,
-                  ),
-                ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 8),
                 library.when(
                   loading: () => const Padding(
                     padding: EdgeInsets.symmetric(vertical: 40),
-                    child: Center(child: CircularProgressIndicator()),
+                    child: AppLoading(),
                   ),
                   error: (error, _) => Text(
                     'No se pudo leer la biblioteca: $error',
@@ -147,143 +189,175 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                     );
                   },
                 ),
-                const SizedBox(height: 16),
-                Center(
-                  child: TextButton.icon(
-                    style: TextButton.styleFrom(
-                      minimumSize: const Size(0, 48),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 12,
-                      ),
-                    ),
-                    onPressed: () => context.push(RoutePaths.settings),
-                    icon: const Icon(Icons.tune_rounded, size: 18),
-                    label: const Text('Ajustes y diagnóstico'),
-                  ),
-                ),
               ],
             ),
           ),
-          Positioned(
-            top: 8,
-            right: 16 + kDownloadRingsGutter,
-            child: IconButton(
-              tooltip: 'Modelos',
-              onPressed: () => showDownloadSheet(context),
-              icon: const Icon(
-                Icons.graphic_eq_rounded,
-                color: AppColors.parchmentMuted,
+          if (!voiceReady && !_bannerDismissed && !_awaitingFirstLaunch)
+            Positioned(
+              left: AppSpacing.md,
+              right: AppSpacing.md,
+              bottom: 0,
+              child: _FloatingBanner(
+                title: 'Faltan las voces',
+                body:
+                    'Descarga ${formatBytes(pack?.bytes ?? 0)} para escuchar '
+                    'tus obras. Todo se ejecuta en tu dispositivo por '
+                    'privacidad.',
+                accent: AppColors.warning,
+                actionLabel: 'Descargar',
+                onAction: () => showDownloadSheet(context),
+                onDismiss: () => setState(() => _bannerDismissed = true),
+              ),
+            )
+          else if (_showReady)
+            Positioned(
+              left: AppSpacing.md,
+              right: AppSpacing.md,
+              bottom: 0,
+              child: _FloatingBanner(
+                title: 'Voces listas',
+                body: 'Ya puedes escuchar tus obras sin conexión.',
+                accent: AppColors.success,
+                onDismiss: () => setState(() => _showReady = false),
               ),
             ),
-          ),
         ],
       ),
     );
   }
 
-  Future<void> _addSample(BuildContext context, WidgetRef ref) async {
-    final play = await ref.read(libraryProvider.notifier).addSample();
-    if (context.mounted) context.push(RoutePaths.play(play.id));
-  }
-
-  Future<void> _importFromClipboard(BuildContext context, WidgetRef ref) async {
-    final data = await Clipboard.getData(Clipboard.kTextPlain);
-    final text = data?.text?.trim() ?? '';
-    if (text.isEmpty) {
-      if (context.mounted) {
-        await showDialog<void>(
-          context: context,
-          builder: (context) => AlertDialog(
-            title: const Text('El portapapeles está vacío'),
-            content: const Text(
-              'Copia un guion y vuelve a intentarlo. El formato es:\n\n'
-              'TÍTULO EN MAYÚSCULAS\n\n'
-              'ACTO I\n\n'
-              'ESCENA 1. TÍTULO\n\n'
-              'Personajes: A, B y C.\n\n'
-              '1. NOMBRE: la línea.\n\n'
-              'Cualquier párrafo sin «NOMBRE:» es una acotación.',
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(context).pop(),
-                child: const Text('Entendido'),
-              ),
-            ],
-          ),
-        );
-      }
-      return;
-    }
-    final id = 'play-${DateTime.now().millisecondsSinceEpoch}';
-    final play = await ref
-        .read(libraryProvider.notifier)
-        .addFromSource(source: text, playId: id, sourceName: 'pegado');
-    if (context.mounted) context.push(RoutePaths.play(play.id));
+  Future<void> _createPlay() async {
+    final title = await showDialog<String>(
+      context: context,
+      // A stray tap outside the dialog must not silently discard the typed
+      // name (that made "Crear" appear to do nothing when the keyboard shifted
+      // the dialog and the tap landed on the barrier).
+      barrierDismissible: false,
+      builder: (_) => const _NewPlayDialog(),
+    );
+    dlog('library.newPlay', 'dialog returned title=$title mounted=$mounted');
+    if (title == null || !mounted) return;
+    final play = await ref.read(libraryProvider.notifier).createEmpty(title);
+    dlog('library.newPlay', 'created play id=${play.id} title=${play.title}');
+    if (!mounted) return;
+    context.push(RoutePaths.play(play.id));
   }
 }
 
-class _ModelsCard extends ConsumerWidget {
-  const _ModelsCard();
+class _NewPlayDialog extends StatefulWidget {
+  const _NewPlayDialog();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final installed = ref.watch(installedPacksProvider).value ?? const {};
-    final manifest = ref.watch(modelManifestProvider).value;
-    final ready = manifest != null && installed.length >= manifest.packs.length;
+  State<_NewPlayDialog> createState() => _NewPlayDialogState();
+}
 
-    if (ready) {
-      return TicketStubCard(
-        accent: AppColors.success,
-        child: Row(
-          children: [
-            const Icon(
-              Icons.verified_rounded,
-              color: AppColors.success,
-              size: 20,
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                'Voces y reconocimiento listos, en tu dispositivo.',
+class _NewPlayDialogState extends State<_NewPlayDialog> {
+  final _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Nueva obra'),
+      content: TextField(
+        autofocus: true,
+        controller: _controller,
+        textCapitalization: TextCapitalization.sentences,
+        decoration: const InputDecoration(hintText: 'Nombre de la obra'),
+        onSubmitted: (_) => _submit(),
+      ),
+      actions: [
+        TextButton(
+          onPressed: tlog(
+            'newPlay.cancel',
+            () => Navigator.of(context).pop(),
+          ),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          onPressed: tlog('newPlay.create', _submit),
+          child: const Text('Crear'),
+        ),
+      ],
+    );
+  }
+
+  void _submit() {
+    final title = _controller.text.trim();
+    dlog('newPlay.submit', 'title="$title"');
+    if (title.isEmpty) return;
+    Navigator.of(context).pop(title);
+  }
+}
+
+/// A floating ticket card at the bottom, dismissible with its X.
+class _FloatingBanner extends StatelessWidget {
+  const _FloatingBanner({
+    required this.title,
+    required this.body,
+    required this.accent,
+    required this.onDismiss,
+    this.actionLabel,
+    this.onAction,
+  });
+
+  final String title;
+  final String body;
+  final Color accent;
+  final VoidCallback onDismiss;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: AppSpacing.md),
+        child: TicketStubCard(
+          accent: accent,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      title,
+                      style: Theme.of(context).textTheme.headlineSmall,
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Cerrar',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: tlog('banner.dismiss', onDismiss),
+                    icon: const Icon(Icons.close_rounded, size: 20),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                body,
                 style: AppTypography.bodyMedium.copyWith(
                   color: AppColors.parchmentMuted,
                 ),
               ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    return TicketStubCard(
-      accent: AppColors.warning,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Faltan las voces',
-            style: Theme.of(context).textTheme.headlineSmall,
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'Descarga ${formatBytes(manifest?.requiredBytes ?? 0)} para escuchar tus obras. '
-            'Todo se ejecuta en tu dispositivo por privacidad.',
-            style: AppTypography.bodyMedium.copyWith(
-              color: AppColors.parchmentMuted,
-            ),
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              FilledButton(
-                onPressed: () => showDownloadSheet(context),
-                child: const Text('Descargar'),
-              ),
+              if (actionLabel != null && onAction != null) ...[
+                const SizedBox(height: 12),
+                FilledButton(
+                  onPressed: tlog('banner.action.$actionLabel', onAction),
+                  child: Text(actionLabel!),
+                ),
+              ],
             ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -301,7 +375,10 @@ class _PlayCard extends StatelessWidget {
     final cast = play.speakingCast.take(8).toList();
     return InkWell(
       borderRadius: BorderRadius.circular(AppRadius.card),
-      onTap: () => context.push(RoutePaths.play(play.id)),
+      onTap: tlog(
+        'library.openPlay.${play.id}',
+        () => context.push(RoutePaths.play(play.id)),
+      ),
       child: Container(
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
@@ -385,7 +462,7 @@ class _EmptyLibrary extends StatelessWidget {
           ),
           const SizedBox(height: 10),
           Text(
-            'Aún no hay obras. Pega un guion o abre la de ejemplo.',
+            "Añade una obra para comenzar, toca el '+'.",
             textAlign: TextAlign.center,
             style: AppTypography.bodyMedium.copyWith(color: AppColors.muted),
           ),

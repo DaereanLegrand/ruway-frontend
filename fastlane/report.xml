@@ -5,22 +5,22 @@
     
     
       
-      <testcase classname="fastlane.lanes" name="0: default_platform" time="0.000263">
+      <testcase classname="fastlane.lanes" name="0: default_platform" time="0.000264">
         
       </testcase>
     
       
-      <testcase classname="fastlane.lanes" name="1: flutter build ipa --release --export-options-plist /Users/daerean/Codes/apps/Ruway/frontend/ios/ExportOptions.plist --dart-define=SUPABASE_URL=http://127.0.0.1:54396" time="63.158297">
+      <testcase classname="fastlane.lanes" name="1: flutter build ipa --release --export-options-plist /Users/daerean/Codes/apps/Ruway/frontend/ios/ExportOptions.plist --dart-define=SUPABASE_URL=http://127.0.0.1:54396" time="31.473497">
         
       </testcase>
     
       
-      <testcase classname="fastlane.lanes" name="2: rm /Users/daerean/Codes/apps/Ruway/frontend/ios/ExportOptions.plist" time="0.006056">
+      <testcase classname="fastlane.lanes" name="2: rm /Users/daerean/Codes/apps/Ruway/frontend/ios/ExportOptions.plist" time="0.005157">
         
       </testcase>
     
       
-      <testcase classname="fastlane.lanes" name="3: mv /Users/daerean/Codes/apps/Ruway/frontend/fastlane/../build/ios/ipa/ruway.ipa /Users/daerean/Codes/apps/Ruway/frontend/fastlane/../build/ios/ipa/ruway-adhoc.ipa" time="0.005493">
+      <testcase classname="fastlane.lanes" name="3: mv /Users/daerean/Codes/apps/Ruway/frontend/fastlane/../build/ios/ipa/ruway.ipa /Users/daerean/Codes/apps/Ruway/frontend/fastlane/../build/ios/ipa/ruway-adhoc.ipa" time="0.003733">
         
       </testcase>
     

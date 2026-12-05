@@ -1,52 +1,60 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/debug/log.dart';
 import '../../../core/design_tokens/app_colors.dart';
 import '../../../core/design_tokens/app_sizes.dart';
 import '../../../core/design_tokens/app_typography.dart';
-import '../../../shared/ornaments/theatre_ornaments.dart';
-import '../../library/widgets/voice_profiles.dart';
+import '../../../shared/widgets/app_spinner.dart';
 import '../../models/model_manifest.dart';
 import '../../models/providers/models_provider.dart';
 import '../../script/domain/script_model.dart';
 import '../../script/providers/library_provider.dart';
 import '../voice_previewer.dart';
 
-/// One sheet, one screen: the cast editor is a modal, not a route.
+/// The play's cast, as one list and one list only.
 ///
-/// Only two things are configurable per character, as asked: gender and voice.
-class CastSheet extends ConsumerStatefulWidget {
-  const CastSheet({super.key, required this.play});
-
-  final Play play;
-
-  @override
-  ConsumerState<CastSheet> createState() => _CastSheetState();
+/// Every speaking character of the whole play appears once. Tapping a character
+/// expands its voices, split into feminine and masculine; tapping a voice picks
+/// it for that character and saves it with the play. The play button auditions
+/// the voice, the check marks the chosen one.
+Future<void> showCastSheet({required BuildContext context, required Play play}) {
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (_) => _CastSheet(playId: play.id),
+  );
 }
 
-class _CastSheetState extends ConsumerState<CastSheet> {
-  String _gender = 'f';
-  String? _playing;
+class _CastSheet extends ConsumerStatefulWidget {
+  const _CastSheet({required this.playId});
+
+  final String playId;
+
+  @override
+  ConsumerState<_CastSheet> createState() => _CastSheetState();
+}
+
+class _CastSheetState extends ConsumerState<_CastSheet> {
+  String? _expanded;
 
   @override
   Widget build(BuildContext context) {
+    final play = ref.watch(playProvider(widget.playId)).value;
     final manifest = ref.watch(modelManifestProvider).value;
-    final pack = manifest?.byKind(ModelKind.tts);
     final installed =
         ref.watch(installedPacksProvider).value ?? const <String>{};
-    final voicesInstalled = pack != null && installed.contains(pack.id);
-    final allVoices = pack?.voices ?? const <VoiceOption>[];
-    final voices = allVoices.where((v) => v.gender == _gender).toList();
-    final play = widget.play;
-    final assignments = assignVoices(play, pack);
-    final genderInUse = <String, int>{};
-    for (final v in allVoices) {
-      for (final c in play.speakingCast) {
-        final assigned = assignments[c.id];
-        if (assigned?.voiceId == v.id) {
-          genderInUse[v.gender] = (genderInUse[v.gender] ?? 0) + 1;
-        }
-      }
+    final pack = manifest?.byKind(ModelKind.tts);
+    final voicesReady = pack != null && installed.contains(pack.id);
+    final voices = pack?.voices ?? const <VoiceOption>[];
+
+    // Warm the samples in the background isolate the first time the sheet is
+    // opened, so the first play tap does not have to render synchronously.
+    if (voicesReady) {
+      ref.read(voicePreviewerProvider.future).then((p) {
+        p?.warm();
+      });
     }
 
     return DraggableScrollableSheet(
@@ -64,143 +72,61 @@ class _CastSheetState extends ConsumerState<CastSheet> {
               spacing: 12,
               runSpacing: 4,
               children: [
-                Text('Reparto', style: AppTypography.displaySmall),
+                Text('Personajes', style: AppTypography.displaySmall),
                 TextButton(
-                  onPressed: () => Navigator.of(context).pop(),
+                  onPressed: tlog(
+                    'cast.close',
+                    () => Navigator.of(context).pop(),
+                  ),
                   child: const Text('Listo'),
                 ),
               ],
             ),
             const SizedBox(height: 6),
-            if (!voicesInstalled)
-              TicketStubCard(
-                accent: AppColors.warning,
+            if (play == null)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 40),
+                child: AppLoading(),
+              )
+            else if (!voicesReady)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 16),
                 child: Text(
-                  'Descarga las voces para elegir quién suena como quién. Los '
-                  'colores del reparto se conservan.',
+                  'Descarga las voces para elegir quién suena como quién.',
                   style: AppTypography.bodyMedium.copyWith(
                     color: AppColors.warning,
                   ),
                 ),
               )
-            else ...[
-              // Gender is a filter over the voice pool, not a character property:
-              // the model has no notion of gender, only named timbres.
-              Text(
-                'VOCES',
-                style: AppTypography.overline.copyWith(color: AppColors.muted),
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final (value, label) in const [
-                    ('f', 'Femeninas'),
-                    ('m', 'Masculinas'),
-                  ])
-                    ChoiceChip(
-                      label: Text(label),
-                      selected: _gender == value,
-                      selectedColor: AppColors.gilt,
-                      labelStyle: TextStyle(
-                        fontFamily: AppTypography.inter,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: _gender == value
-                            ? AppColors.stageInk
-                            : AppColors.parchment,
-                      ),
-                      onSelected: (_) => setState(() => _gender = value),
-                    ),
-                ],
-              ),
-              if (genderInUse[_gender] != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: Text(
-                    '${genderInUse[_gender]} en uso',
-                    style: AppTypography.bodySmall.copyWith(
-                      color: AppColors.muted,
-                    ),
-                  ),
+            else
+              for (var i = 0; i < play.speakingCast.length; i++)
+                _CharacterTile(
+                  index: i,
+                  character: play.speakingCast[i],
+                  voices: voices,
+                  expanded: _expanded == play.speakingCast[i].id,
+                  onToggle: tlog('cast.toggle.${play.speakingCast[i].id}', () {
+                    setState(() {
+                      final id = play.speakingCast[i].id;
+                      _expanded = _expanded == id ? null : id;
+                    });
+                  })!,
+                  onPick: (voice) {
+                    dlog(
+                      'cast.onPick',
+                      '${play.speakingCast[i].id} → ${voice.id}',
+                    );
+                    _assign(play, play.speakingCast[i], voice);
+                  },
                 ),
-              const SizedBox(height: 8),
-              for (final voice in voices)
-                _VoiceRow(
-                  voice: voice,
-                  busy: _playing == voice.id,
-                  onPreview: () => _preview(voice),
-                ),
-              const SizedBox(height: 18),
-              const Center(child: PlaybillDivider()),
-              const SizedBox(height: 14),
-            ],
-            const SizedBox(height: 8),
-            Text(
-              'ASIGNACIÓN',
-              style: AppTypography.overline.copyWith(color: AppColors.muted),
-            ),
-            const SizedBox(height: 8),
-            for (var i = 0; i < play.speakingCast.length; i++)
-              _CharacterRow(
-                index: i,
-                character: play.speakingCast[i],
-                assignment: assignments[play.speakingCast[i].id],
-                voices: allVoices,
-                enabled: voicesInstalled,
-                onPick: (voice) => _assign(play, play.speakingCast[i], voice),
-                onGender: (gender) =>
-                    _assignGender(play, play.speakingCast[i], gender),
-              ),
           ],
         );
       },
     );
   }
 
-  Future<void> _preview(VoiceOption voice) async {
-    setState(() => _playing = voice.id);
-    try {
-      final previewer = await ref.read(voicePreviewerProvider.future);
-      if (previewer == null) return;
-      if (!await previewer.ensureLoaded()) return;
-      await previewer.preview(sid: voice.sid, speed: voiceSpeedFor('preview'));
-    } finally {
-      if (mounted) setState(() => _playing = null);
-    }
-  }
-
-  Future<void> _assignGender(
-    Play play,
-    Character character,
-    String? gender,
-  ) async {
-    final updatedCast = [
-      for (final c in play.cast)
-        if (c.id == character.id)
-          Character(
-            id: c.id,
-            name: c.name,
-            voiceId: c.voiceId,
-            isNarrator: c.isNarrator,
-            gender: gender,
-          )
-        else
-          c,
-    ];
-    await ref
-        .read(libraryProvider.notifier)
-        .save(play.copyWith(cast: updatedCast));
-    if (mounted) setState(() {});
-  }
-
-  Future<void> _assign(
-    Play play,
-    Character character,
-    VoiceOption voice,
-  ) async {
-    // Clear the voice from any other character that already had it, so the cast
+  Future<void> _assign(Play play, Character character, VoiceOption voice) async {
+    // Clear the voice from any other character that already had it, so the
     // list never has two identical timbres by accident.
     final updatedCast = [
       for (final c in play.cast)
@@ -214,77 +140,31 @@ class _CastSheetState extends ConsumerState<CastSheet> {
     await ref
         .read(libraryProvider.notifier)
         .save(play.copyWith(cast: updatedCast));
-    if (mounted) setState(() {});
+    dlog('cast.assign', '${character.id} → ${voice.id} saved');
   }
 }
 
-class _VoiceRow extends StatelessWidget {
-  const _VoiceRow({
-    required this.voice,
-    required this.busy,
-    required this.onPreview,
-  });
-
-  final VoiceOption voice;
-  final bool busy;
-  final VoidCallback onPreview;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Row(
-        children: [
-          IconButton(
-            tooltip: 'Escuchar ${voice.label}',
-            onPressed: busy ? null : onPreview,
-            icon: Icon(
-              busy
-                  ? Icons.graphic_eq_rounded
-                  : Icons.play_circle_outline_rounded,
-              color: AppColors.gilt,
-            ),
-          ),
-          const SizedBox(width: 2),
-          Expanded(
-            child: Text(
-              '${voice.label} · ${voice.hint}',
-              style: AppTypography.bodyMedium.copyWith(
-                color: AppColors.parchment,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _CharacterRow extends StatelessWidget {
-  const _CharacterRow({
+class _CharacterTile extends ConsumerWidget {
+  const _CharacterTile({
     required this.index,
     required this.character,
-    required this.assignment,
     required this.voices,
-    required this.enabled,
+    required this.expanded,
+    required this.onToggle,
     required this.onPick,
-    required this.onGender,
   });
 
   final int index;
   final Character character;
-  final VoiceAssignment? assignment;
   final List<VoiceOption> voices;
-  final bool enabled;
+  final bool expanded;
+  final VoidCallback onToggle;
   final ValueChanged<VoiceOption> onPick;
-  final ValueChanged<String?> onGender;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final color = AppColors.castPastels[index % AppColors.castPastels.length];
-    final current =
-        voices.where((v) => v.id == character.voiceId).firstOrNull ??
-        voices.where((v) => v.id == assignment?.voiceId).firstOrNull;
+    final current = voices.where((v) => v.id == character.voiceId).firstOrNull;
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
@@ -294,118 +174,196 @@ class _CharacterRow extends StatelessWidget {
           borderRadius: BorderRadius.circular(AppRadius.card),
           border: Border.all(color: color.withValues(alpha: 0.35)),
         ),
-        child: Theme(
-          data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-          child: ExpansionTile(
-            tilePadding: const EdgeInsets.symmetric(
-              horizontal: 12,
-              vertical: 2,
-            ),
-            childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-            iconColor: AppColors.muted,
-            collapsedIconColor: AppColors.muted,
-            leading: Container(
-              width: 30,
-              height: 30,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.2),
-                shape: BoxShape.circle,
-                border: Border.all(color: color.withValues(alpha: 0.65)),
-              ),
-              child: Text(
-                '${index + 1}',
-                style: AppTypography.metric.copyWith(
-                  color: color,
-                  fontSize: 12,
+        child: Column(
+          children: [
+            InkWell(
+              borderRadius: BorderRadius.circular(AppRadius.card),
+              onTap: onToggle,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
                 ),
-              ),
-            ),
-            title: Text(
-              character.name,
-              style: AppTypography.characterName.copyWith(color: color),
-            ),
-            subtitle: Text(
-              current == null
-                  ? 'Sin voz asignada'
-                  : '${current.label} · ${current.hint}',
-              style: AppTypography.bodySmall.copyWith(color: AppColors.muted),
-            ),
-            children: [
-              // Gender is a character property (it drives default casting),
-              // so it lives with the character, not only as a filter above.
-              Padding(
-                padding: const EdgeInsets.only(top: 4, bottom: 6),
-                child: Wrap(
-                  spacing: 6,
+                child: Row(
                   children: [
-                    for (final (value, label) in const [
-                      ('f', 'Femenina'),
-                      ('m', 'Masculina'),
-                    ])
-                      ChoiceChip(
-                        label: Text(label),
-                        selected: character.gender == value,
-                        visualDensity: VisualDensity.compact,
-                        selectedColor: color,
-                        labelStyle: TextStyle(
-                          fontFamily: AppTypography.inter,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: character.gender == value
-                              ? AppColors.stageInk
-                              : AppColors.parchment,
-                        ),
-                        onSelected: enabled ? (_) => onGender(value) : null,
+                    Container(
+                      width: 30,
+                      height: 30,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: color.withValues(alpha: 0.2),
+                        shape: BoxShape.circle,
+                        border: Border.all(color: color.withValues(alpha: 0.65)),
                       ),
-                    if (character.gender != null)
-                      ActionChip(
-                        label: const Text('Quitar'),
-                        visualDensity: VisualDensity.compact,
-                        labelStyle: TextStyle(
-                          fontFamily: AppTypography.inter,
-                          fontSize: 11,
-                          color: AppColors.muted,
-                        ),
-                        onPressed: enabled ? () => onGender(null) : null,
-                      ),
-                  ],
-                ),
-              ),
-              if (!enabled)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 6),
-                  child: Text(
-                    'Sin voces descargadas.',
-                    style: AppTypography.bodySmall.copyWith(
-                      color: AppColors.warning,
-                    ),
-                  ),
-                )
-              else
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final voice in voices)
-                      ChoiceChip(
-                        label: Text(voice.label),
-                        selected: current?.id == voice.id,
-                        selectedColor: color,
-                        labelStyle: TextStyle(
-                          fontFamily: AppTypography.inter,
+                      child: Text(
+                        '${index + 1}',
+                        style: AppTypography.metric.copyWith(
+                          color: color,
                           fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: current?.id == voice.id
-                              ? AppColors.stageInk
-                              : AppColors.parchment,
                         ),
-                        onSelected: (_) => onPick(voice),
                       ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            character.name,
+                            style: AppTypography.characterName.copyWith(
+                              color: color,
+                            ),
+                          ),
+                          Text(
+                            current == null
+                                ? 'Sin voz asignada'
+                                : '${current.label} · ${current.hint}',
+                            style: AppTypography.bodySmall.copyWith(
+                              color: AppColors.muted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Icon(
+                      expanded
+                          ? Icons.expand_less_rounded
+                          : Icons.expand_more_rounded,
+                      color: AppColors.muted,
+                    ),
                   ],
                 ),
-            ],
+              ),
+            ),
+            if (expanded)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (final (gender, label) in const [
+                      ('f', 'Femeninas'),
+                      ('m', 'Masculinas'),
+                    ])
+                      if (voices.any((v) => v.gender == gender)) ...[
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8, bottom: 2),
+                          child: Text(
+                            label.toUpperCase(),
+                            style: AppTypography.overline.copyWith(
+                              color: AppColors.muted,
+                            ),
+                          ),
+                        ),
+                        for (final voice in voices.where(
+                          (v) => v.gender == gender,
+                        ))
+                          _VoiceRow(
+                            voice: voice,
+                            selected: current?.id == voice.id,
+                            color: color,
+                            onPick: () => onPick(voice),
+                          ),
+                      ],
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _VoiceRow extends ConsumerWidget {
+  const _VoiceRow({
+    required this.voice,
+    required this.selected,
+    required this.color,
+    required this.onPick,
+  });
+
+  final VoiceOption voice;
+  final bool selected;
+  final Color color;
+  final VoidCallback onPick;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final previewer = ref.watch(voicePreviewerProvider).value;
+    if (previewer == null) return _row(context, null);
+    return ListenableBuilder(
+      listenable: previewer,
+      builder: (context, _) => _row(context, previewer),
+    );
+  }
+
+  Widget _row(BuildContext context, VoicePreviewer? previewer) {
+    final playing = previewer?.playingSid == voice.sid;
+    final preparing = previewer?.preparingSid == voice.sid && !playing;
+
+    return InkWell(
+      borderRadius: BorderRadius.circular(AppRadius.sm),
+      onTap: tlog('cast.pick.${voice.id}', onPick),
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 2, horizontal: 6),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(AppRadius.sm),
+          border: Border.all(
+            color: selected ? color : Colors.transparent,
+            width: 1.2,
           ),
+        ),
+        child: Row(
+          children: [
+            SizedBox.square(
+              dimension: 40,
+              child: IconButton(
+                tooltip: 'Escuchar ${voice.label}',
+                padding: EdgeInsets.zero,
+                onPressed: previewer == null
+                    ? null
+                    : tlog(
+                        playing
+                            ? 'cast.preview.stop.${voice.id}'
+                            : 'cast.preview.play.${voice.id}',
+                        () async {
+                          if (playing) {
+                            await previewer.stop();
+                          } else {
+                            await previewer.play(voice.sid);
+                          }
+                        },
+                      ),
+                icon: preparing
+                    ? AppSpinner(size: 18, strokeWidth: 2, color: color)
+                    : playing
+                    ? Icon(Icons.graphic_eq_rounded, color: color)
+                    : Icon(
+                        Icons.play_arrow_rounded,
+                        color: selected ? color : AppColors.parchmentMuted,
+                      ),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                '${voice.label} · ${voice.hint}',
+                style: AppTypography.bodyMedium.copyWith(
+                  color: selected ? color : AppColors.parchment,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                ),
+              ),
+            ),
+            if (selected)
+              Icon(Icons.check_rounded, size: 20, color: color)
+            else
+              Icon(
+                Icons.radio_button_unchecked_rounded,
+                size: 20,
+                color: AppColors.muted.withValues(alpha: 0.5),
+              ),
+          ],
         ),
       ),
     );

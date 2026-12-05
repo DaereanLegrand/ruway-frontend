@@ -1,8 +1,6 @@
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:ruway/features/models/model_manifest.dart';
-import 'package:ruway/features/speech/asr_engine.dart';
 import 'package:sherpa_onnx/sherpa_onnx.dart' as sherpa;
 
 /// Headless benchmark for a model pack directory.
@@ -120,26 +118,6 @@ Future<List<TtsBenchResult>> runTtsBench(
   }
   tts.free();
   return results;
-}
-
-/// Runs the ASR half on the samples a TTS run already produced.
-/// The last text an ASR benchmark run produced, for the caller's report.
-String lastHeard = '';
-
-Future<int> runAsrBench(
-  ModelPack pack,
-  Directory packDir,
-  Float32List samples, {
-  required int sampleRate,
-}) async {
-  final asr = await SpanishAsr.load(pack, directory: packDir);
-  final watch = Stopwatch()..start();
-  lastHeard = asr.recognizeSamples(samples, sampleRate: sampleRate);
-  watch.stop();
-  asr.dispose();
-  // ignore: avoid_print
-  print('ASR heard: "$lastHeard"');
-  return watch.elapsedMilliseconds;
 }
 
 String benchHeader(ModelPack pack) {

@@ -2,11 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/debug/log.dart';
 import '../../../core/design_tokens/app_colors.dart';
 import '../../../core/design_tokens/app_typography.dart';
 import '../../../shared/ornaments/theatre_ornaments.dart';
 import 'model_manifest.dart';
-import 'providers/models_provider.dart';
 
 const String _kAskedKey = 'ruway.models.asked';
 
@@ -71,9 +71,9 @@ class _FirstLaunchDialog extends ConsumerWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Ruway necesita dos modelos para hablar y escuchar. Todo se '
-              'ejecuta en tu dispositivo por privacidad: tus guiones, tu voz '
-              'y tus grabaciones nunca salen del teléfono.',
+              'Ruway necesita un modelo de voz para leer tus obras. Todo se '
+              'ejecuta en tu dispositivo por privacidad: tus guiones y tu voz '
+              'nunca salen del teléfono.',
               style: AppTypography.bodyMedium.copyWith(
                 color: AppColors.parchmentMuted,
               ),
@@ -93,16 +93,15 @@ class _FirstLaunchDialog extends ConsumerWidget {
         ),
         actions: [
           TextButton(
-            onPressed: () {
+            onPressed: tlog('firstLaunch.later', () {
               Navigator.of(context).pop(false);
-            },
+            }),
             child: const Text('Ahora no'),
           ),
           FilledButton(
-            onPressed: () {
+            onPressed: tlog('firstLaunch.download', () {
               Navigator.of(context).pop(true);
-              ref.read(downloadControllerProvider.notifier).downloadAll();
-            },
+            }),
             child: const Text('Descargar'),
           ),
         ],

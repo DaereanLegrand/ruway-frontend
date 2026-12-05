@@ -185,12 +185,13 @@ PlaybackController _controller(
   FakeTts tts,
   FakePlayer player, {
   RehearsalSettings settings = const RehearsalSettings(myTurn: MyTurn.spoken),
+  String myRoleId = 'ana',
 }) {
   final play = const ScriptParser().parse(_source, playId: 'p');
   return PlaybackController(
     play: play,
     settings: settings,
-    myRoleId: 'ana',
+    myRoleId: myRoleId,
     pack: _pack,
     tts: tts,
     player: player,
@@ -285,8 +286,30 @@ void main() {
     controller.dispose();
   });
 
-  test('the play speed is inherited, and one line can override it', () async {
-    final play = const ScriptParser().parse(
+  test('tapping the sounding bubble pauses it in place and resumes it', () async {
+    final tts = FakeTts();
+    final player = FakePlayer(fixedDuration: const Duration(milliseconds: 300));
+    final controller = _controller(tts, player, myRoleId: 'nobody');
+
+    unawaited(controller.play());
+    await Future<void>.delayed(const Duration(milliseconds: 90));
+    final playingIndex = controller.index;
+    expect(controller.playing, isTrue);
+
+    // Tapping the line that is sounding pauses it without moving.
+    await controller.toggleAt(playingIndex);
+    expect(controller.playing, isFalse);
+    expect(controller.index, playingIndex);
+
+    // Tapping it again resumes the same line (a seek proves it did not restart
+    // from a different cue).
+    await controller.toggleAt(playingIndex);
+    expect(controller.index, playingIndex);
+    expect(controller.playing, isTrue);
+    controller.dispose();
+  });
+
+  test('the play speed is inherited, and one line can override it', () async {    final play = const ScriptParser().parse(
       'OBRA\n\nVelocidad: 0.8\n\nACTO I\n\nESCENA 1. X\n\nANA: Hola.\n\nLUIS: Adiós.\n',
       playId: 'p',
     );

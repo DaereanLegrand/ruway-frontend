@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/debug/log.dart';
 import '../../../core/design_tokens/app_colors.dart';
 import '../../../core/design_tokens/app_sizes.dart';
 import '../../../core/design_tokens/app_typography.dart';
@@ -67,7 +68,7 @@ class _DiagnosticsScreenState extends ConsumerState<DiagnosticsScreen> {
         actions: [
           IconButton(
             tooltip: 'Actualizar',
-            onPressed: _load,
+            onPressed: tlog('diagnostics.refresh', _load),
             icon: const Icon(Icons.refresh_rounded),
           ),
         ],

@@ -21,30 +21,9 @@ simulator. Load is once per app session. A full 66-line act is roughly 4–5
 minutes of audio ≈ 60–70 s of synthesis, which is why the player synthesizes
 line *n+1* while line *n* plays.
 
-## Ears — candidates measured
-
-Scored with the app's own `ScriptScorer` against five real lines from the demo
-play, synthesized by Supertonic (female voice for lines 0–4, male for the
-benchmark leg).
-
-| model | params | size | engine | accuracy | decode |
-|---|---|---|---|---|---|
-| **NeMo FastConformer CTC ES int8** | ≈120 M | 132 MB | offline CTC | **100 %** (5/5 lines) | 132–308 ms |
-| Moonshine base ES quantized | ≈61 M | 65 MB | offline seq2seq | 93–100 % (missed “extraordinario” → “nombre”, “Mesina” → “Messina”) | 803–952 ms |
-| Zipformer streaming robust ES int8 | ≈27 M | 27 MB | streaming RNN-T | unusable | — |
-
-The Zipformer pack was rejected on evidence, not preference: its
-`tokens.txt` and output are **IPA phonemes** (`fwepɾeskexubʝonoʝenkonfosa…`), because it
-was trained for phoneme recognition, so it cannot be compared with script text.
-
-NeMo wins on both axes that matter here (accuracy, latency) at 2× the size of
-Moonshine. It is also the smallest model that scored perfectly, so it ships as
-the rehearsal engine.
-
 ## Consequences for the app
 
-- Required first download is the voice pack only: **145 MB**.
-- Rehearsal additionally downloads **132 MB** on demand, from the playbill.
+- The only download is the voice pack: **145 MB**.
 - `provider: cpu` is deliberate: the sherpa-onnx binaries on pub.dev do not
   implement CoreML/NNAPI for these operators (see sherpa-onnx issue #2443), so
   claiming Neural Engine use would be false. If RTF becomes a problem on older

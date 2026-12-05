@@ -44,3 +44,6 @@ fastlane/keys/
 *.p12
 *.mobileprovision
 keystore.properties
+
+# Local agent session marker — never committed.
+.current

@@ -1,20 +1,25 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter/widgets.dart' show AppLifecycleListener;
 
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/debug/log.dart';
 import '../model_downloader.dart';
 import '../model_notifications.dart';
 import '../model_manifest.dart';
 
 /// The parsed manifest shipped in assets.
 final modelManifestProvider = FutureProvider<ModelManifest>((ref) async {
+  final t = dtimer('manifest.load');
   final raw = await rootBundle.loadString('assets/models/manifest.json');
-  return ModelManifest.fromJson(jsonDecode(raw) as Map<String, Object?>);
+  final parsed = ModelManifest.fromJson(
+    jsonDecode(raw) as Map<String, Object?>,
+  );
+  t('manifest parsed (${parsed.packs.length} pack(s))');
+  return parsed;
 });
 
 final modelDownloaderProvider = Provider<ModelDownloader>((ref) {
@@ -43,12 +48,14 @@ class InstalledPacksNotifier extends AsyncNotifier<Set<String>> {
   }
 
   Future<Set<String>> _probe() async {
+    final t = dtimer('installed.probe');
     final manifest = await ref.read(modelManifestProvider.future);
     final downloader = ref.read(modelDownloaderProvider);
     final installed = <String>{};
     for (final pack in manifest.packs) {
       if (await downloader.isInstalled(pack)) installed.add(pack.id);
     }
+    t('installed=$installed');
     return installed;
   }
 
@@ -129,22 +136,17 @@ class DownloadController extends Notifier<DownloadState> {
   }
 
   /// Downloads every pack that is not yet installed.
-  ///
-  /// [requiredOnly] limits the run to the packs a play needs to be read; the
-  /// rehearsal model is fetched separately when the actor first wants it.
-  Future<bool> downloadAll({
-    bool force = false,
-    bool requiredOnly = false,
-  }) async {
+  Future<bool> downloadAll({bool force = false}) async {
+    dlog('downloadCtrl', 'downloadAll(force=$force) phase=${state.phase}');
     if (state.isRunning) return false;
     final manifest = await ref.read(modelManifestProvider.future);
     final installed = force
         ? <String>{}
         : (await ref.read(installedPacksProvider.future));
-    final candidates = requiredOnly ? manifest.requiredPacks : manifest.packs;
-    final pending = candidates
+    final pending = manifest.packs
         .where((pack) => !installed.contains(pack.id))
         .toList();
+    dlog('downloadCtrl', 'pending=${pending.map((p) => p.id).toList()}');
     if (pending.isEmpty) {
       state = state.copyWith(phase: DownloadPhase.done);
       return true;
@@ -170,6 +172,12 @@ class DownloadController extends Notifier<DownloadState> {
 
     await _subscription?.cancel();
     _subscription = downloader.progress.listen((progress) {
+      dlog(
+        'downloadCtrl',
+        'progress ${progress.packId} '
+            '${(progress.fraction * 100).toStringAsFixed(1)}% '
+            'rb=${progress.receivedBytes}',
+      );
       state = state.copyWith(
         phase: DownloadPhase.running,
         packs: {...state.packs, progress.packId: progress},
@@ -178,7 +186,9 @@ class DownloadController extends Notifier<DownloadState> {
 
     var ok = true;
     for (final pack in pending) {
+      dlog('downloadCtrl', 'downloading ${pack.id}');
       final success = await downloader.download(pack);
+      dlog('downloadCtrl', 'downloaded ${pack.id} success=$success');
       if (!success) {
         ok = false;
         state = state.copyWith(
@@ -193,8 +203,10 @@ class DownloadController extends Notifier<DownloadState> {
     _subscription = null;
 
     if (ok) {
+      dlog('downloadCtrl', 'refreshing installed packs');
       await ref.read(installedPacksProvider.notifier).refresh();
       state = state.copyWith(phase: DownloadPhase.done);
+      dlog('downloadCtrl', 'state → done');
       await ModelNotifications.modelsReady();
     }
     return ok;
@@ -214,18 +226,3 @@ class DownloadController extends Notifier<DownloadState> {
     }
   }
 }
-
-/// True while a bottom sheet is on screen. The floating download rings live
-/// above the Navigator (so they survive route changes), which means they would
-/// otherwise paint on top of every modal; this flag hides them there.
-final modalSheetOpenProvider = Provider<ValueNotifier<bool>>((ref) {
-  final notifier = ValueNotifier<bool>(false);
-  ref.onDispose(notifier.dispose);
-  return notifier;
-});
-
-/// Whether any pack is installed — the gate for every speech feature.
-final speechReadyProvider = Provider<bool>((ref) {
-  final installed = ref.watch(installedPacksProvider).value ?? const {};
-  return installed.isNotEmpty;
-});

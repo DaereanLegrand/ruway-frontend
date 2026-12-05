@@ -1,7 +1,7 @@
 /// Model pack manifest — what Ruway can download, and how to verify it.
 library;
 
-enum ModelKind { tts, asr }
+enum ModelKind { tts }
 
 /// One voice a pack exposes. `sid` is the engine's speaker id.
 class VoiceOption {
@@ -110,8 +110,7 @@ class ModelPack {
   final int numSteps;
   final int sampleRate;
 
-  /// True for packs the app needs to read a play. Rehearsal needs an optional
-  /// pack as well, which is why it is a separate download.
+  /// True for packs the app needs to read a play.
   final bool required;
 
   bool supportsLanguage(String code) =>

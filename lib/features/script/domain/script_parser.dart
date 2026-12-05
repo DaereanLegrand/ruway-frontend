@@ -364,6 +364,52 @@ class ScriptParser {
     return parts;
   }
 
+  /// Whether [source] contains an explicit ACTO/ESCENA header. A fragment with
+  /// neither is merged into whatever act/scene the caller names.
+  static bool hasStructure(String source) {
+    for (final paragraph in _paragraphs(source)) {
+      if (paragraph.isBlank) continue;
+      final text = paragraph.text;
+      if (_actPattern.firstMatch(text) != null) return true;
+      if (_scenePattern.firstMatch(text) != null) return true;
+    }
+    return false;
+  }
+
+  /// Extracts the act and scene numbers a fragment declares, when it has both.
+  static ({int? act, int? scene, String title}) structureOf(String source) {
+    int? act;
+    int? scene;
+    var title = '';
+    for (final paragraph in _paragraphs(source)) {
+      if (paragraph.isBlank) continue;
+      final text = paragraph.text;
+      final actMatch = _actPattern.firstMatch(text);
+      if (actMatch != null) {
+        act = parseNumeral(actMatch.group(1)!);
+        continue;
+      }
+      final sceneMatch = _scenePattern.firstMatch(text);
+      if (sceneMatch != null) {
+        scene = parseNumeral(sceneMatch.group(1)!);
+        title = _cleanTitle(sceneMatch.group(2) ?? '');
+        continue;
+      }
+    }
+    return (act: act, scene: scene, title: title);
+  }
+
+  /// The one sample script the app offers, for copying to the clipboard.
+  static const String sampleFragment =
+      'ACTO I\n\n'
+      'ESCENA 1. LA PUERTA ABIERTA\n\n'
+      'OSCURO.\n\n'
+      'ANA: ¿Has oído eso?\n\n'
+      'LUIS: Solo el viento contra la puerta.\n\n'
+      'ANA: El viento no llama dos veces.\n\n'
+      'LUIS: Entonces deja que entre y pregúntale.\n\n'
+      '(La puerta se abre sola.)\n';
+
   static bool _isTitle(String text) {
     final trimmed = text.trim();
     if (trimmed.length < 3) return false;
@@ -509,6 +555,13 @@ class ScriptParser {
       if (line.trim().isEmpty) {
         flush();
       } else {
+        // A new `NOMBRE:` line starts its own paragraph even without a blank
+        // line before it, so scripts typed one line after another (the in-app
+        // editor's default) keep every speech instead of collapsing into the
+        // first. Continuation lines of a wrapped speech have no such prefix.
+        if (buffer.isNotEmpty && _startsSpeakerLine(line.trim())) {
+          flush();
+        }
         buffer.add(line.trim());
       }
     }
@@ -516,11 +569,22 @@ class ScriptParser {
     return result;
   }
 
-  /// Parses the sample corpus shipped in `assets/scripts/`.
-  static Play parseSample(String source) =>
-      const ScriptParser().parse(_fixup(source), playId: 'sample');
-
-  static String _fixup(String value) => value;
+  /// True when [line] begins a `NAME:` speaker line (optionally `N. NAME:`).
+  static bool _startsSpeakerLine(String line) {
+    final match = _linePattern.firstMatch(line);
+    if (match == null) return false;
+    final rawSpeaker = (match.group(2) ?? '').trim();
+    if (rawSpeaker.isEmpty) return false;
+    // Only split when it reads as a speaker (a known cast member or an
+    // upper-case name), so prose with a colon ("Nota: ...") is left intact.
+    if (rawSpeaker == rawSpeaker.toUpperCase() ||
+        _upperName.hasMatch(rawSpeaker)) {
+      return true;
+    }
+    // Lower-case but a multi-word proper speaker already seen is handled below
+    // by the main loop; here we conservatively only split on upper-case names.
+    return false;
+  }
 }
 
 class _Paragraph {

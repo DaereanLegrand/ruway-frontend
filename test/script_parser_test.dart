@@ -2,7 +2,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ruway/features/script/domain/script_model.dart';
 import 'package:ruway/features/script/domain/language_detector.dart';
 import 'package:ruway/features/script/domain/script_parser.dart';
-import 'package:ruway/features/script/domain/script_scorer.dart';
 
 const _sample = '''
 MUCHO RUIDO Y POCAS NUECES
@@ -30,6 +29,15 @@ OSCURO.
 
 void main() {
   group('ScriptParser', () {
+    test('keeps consecutive speaker lines with no blank line between them', () {
+      final play = const ScriptParser().parse(
+        'OBRA\n\nACTO I\n\nESCENA 1. X\n\nANA: Uno.\nLUIS: Dos.\nANA: Tres.\n',
+        playId: 'p',
+      );
+      expect(play.allLines.map((l) => l.speakerId), ['ana', 'luis', 'ana']);
+      expect(play.allLines.map((l) => l.text), ['Uno.', 'Dos.', 'Tres.']);
+    });
+
     test('reads title, act, scene, cast and lines', () {
       final play = const ScriptParser().parse(_sample, playId: 'p1');
       expect(play.title, 'MUCHO RUIDO Y POCAS NUECES');
@@ -140,53 +148,6 @@ Nota: esto no habla.
     });
   });
 
-  group('ScriptScorer', () {
-    test('perfect delivery scores 1', () {
-      final score = ScriptScorer.score(
-        'Hoy es un día de alegría.',
-        'hoy es un día de alegría',
-      );
-      expect(score.accuracy, 1);
-    });
-
-    test('a missing accent is only forgiven by the secondary score', () {
-      final score = ScriptScorer.score(
-        'Hoy es un día de alegría.',
-        'hoy es un dia de alegria',
-      );
-      expect(score.accuracy, closeTo(4 / 6, 0.001));
-      expect(score.accentInsensitiveAccuracy, 1);
-    });
-
-    test('a dropped word lowers accuracy and is reported', () {
-      final score = ScriptScorer.score(
-        'Hoy es un día de alegría para Mesina.',
-        'Hoy es un día de alegría Mesina',
-      );
-      expect(score.accuracy, lessThan(1));
-      expect(score.troubleWords, contains('para'));
-    });
-
-    test('accents are forgiven by the secondary score', () {
-      final score = ScriptScorer.score('Alegría', 'Alegria');
-      expect(score.accuracy, lessThan(1));
-      expect(score.accentInsensitiveAccuracy, 1);
-    });
-
-    test('extra words do not crash and are marked', () {
-      final score = ScriptScorer.score('Uno dos', 'Uno dos tres');
-      expect(
-        score.matches.where((m) => m.verdict == WordVerdict.extra),
-        hasLength(1),
-      );
-    });
-
-    test('an empty expected line scores 0 unless nothing was said', () {
-      expect(ScriptScorer.score('', '').accuracy, 1);
-      expect(ScriptScorer.score('', 'hola').accuracy, 0);
-    });
-  });
-
   group('LanguageDetector', () {
     test('recognizes Spanish with a strong margin', () {
       final result = LanguageDetector.detect(
@@ -228,21 +189,35 @@ Nota: esto no habla.
     });
   });
 
-  group('ScriptScorer.cue', () {
-    test('returns the last words for a prompter cue', () {
-      final cue = ScriptScorer.cue(
-        'Y yo celebro encontrarla tan encantadora como siempre. Es decir, '
-        'absolutamente insoportable.',
+  group('fragments', () {
+    test('structureOf reads the act and scene a fragment declares', () {
+      final s = ScriptParser.structureOf(
+        'ACTO II\n\nESCENA 3. LA PUERTA\n\nANA: Hola.\n',
       );
-      expect(cue, '… Es decir, absolutamente insoportable.');
+      expect(s.act, 2);
+      expect(s.scene, 3);
+      expect(s.title, 'LA PUERTA');
     });
 
-    test('never truncates a line shorter than the cue window', () {
-      expect(ScriptScorer.cue('Hola.'), 'Hola.');
-      expect(
-        ScriptScorer.cue('Es decir, insoportable.'),
-        'Es decir, insoportable.',
-      );
+    test('structureOf reports nothing for a headerless fragment', () {
+      final s = ScriptParser.structureOf('ANA: Hola.\n\nLUIS: Adiós.\n');
+      expect(s.act, isNull);
+      expect(s.scene, isNull);
+    });
+
+    test('hasStructure is true only when a header is present', () {
+      expect(ScriptParser.hasStructure('ACTO I\n\nANA: Hola.\n'), isTrue);
+      expect(ScriptParser.hasStructure('ANA: Hola.\nLUIS: Adiós.\n'), isFalse);
+    });
+
+    test('a wrapped headerless fragment parses its lines', () {
+      final wrapped =
+          'ACTO 1\n\nESCENA 1. T\n\nANA: Hola.\n\nLUIS: Adiós.\n';
+      final play = const ScriptParser().parse(wrapped, playId: 'p');
+      expect(play.acts, hasLength(1));
+      expect(play.acts.first.scenes.first.lines, hasLength(2));
+      expect(play.speakingCast.map((c) => c.id), containsAll(['ana', 'luis']));
     });
   });
+
 }

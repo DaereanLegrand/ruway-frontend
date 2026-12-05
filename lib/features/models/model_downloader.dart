@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
+import '../../core/debug/log.dart';
 import 'model_manifest.dart';
 
 /// Download state of a single file.
@@ -114,8 +115,10 @@ class ModelDownloader {
   /// streamed to `<name>.part`, hashed, and only then renamed into place, so a
   /// crash never leaves a half model that looks complete.
   Future<bool> download(ModelPack pack) async {
+    final packTimer = dtimer('download.${pack.id}');
     _cancelled = false;
     final dir = await packDirectory(pack.id);
+    dlog('download', 'pack ${pack.id} → ${dir.path} (cancelled=$_cancelled)');
     if (!await dir.exists()) await dir.create(recursive: true);
 
     final fileStates = <String, FileProgress>{
@@ -148,6 +151,7 @@ class ModelDownloader {
       if (_cancelled) return false;
       final target = File('${dir.path}/${file.name}');
       if (await target.exists() && await target.length() == file.bytes) {
+        dlog('download', 'skip ${file.name} (already ${file.bytes} bytes)');
         receivedTotal += file.bytes;
         fileStates[file.name] = FileProgress(
           name: file.name,
@@ -161,8 +165,10 @@ class ModelDownloader {
       final partial = File('${dir.path}/${file.name}.part');
       if (await partial.exists()) await partial.delete();
 
+      dlog('download', 'GET ${file.name} (${file.bytes} bytes) ${file.url}');
       final request = http.Request('GET', Uri.parse(file.url));
       final response = await _client.send(request);
+      dlog('download', '${file.name} HTTP ${response.statusCode}');
       if (response.statusCode != 200) {
         fileStates[file.name] = FileProgress(
           name: file.name,
@@ -213,6 +219,7 @@ class ModelDownloader {
       }
       await sink.close();
       hasher.close();
+      dlog('download', '${file.name} received $received bytes');
 
       final actual = digestSink.value.toString();
       if (actual != file.sha256) {
@@ -228,6 +235,7 @@ class ModelDownloader {
       }
 
       await partial.rename(target.path);
+      dlog('download', '${file.name} verified + renamed');
       fileStates[file.name] = FileProgress(
         name: file.name,
         received: file.bytes,
@@ -238,6 +246,7 @@ class ModelDownloader {
     }
 
     emit(finished: true);
+    packTimer('pack ${pack.id} complete (cancelled=$_cancelled)');
     return true;
   }
 

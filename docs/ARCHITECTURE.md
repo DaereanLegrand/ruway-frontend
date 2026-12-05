@@ -9,9 +9,9 @@ lib/
     repositories/    play_repository (one JSON file per play, atomic writes)
   features/
     library/         library screen, playbill, voice assignment
-    script/domain/   parser, scorer, language detector, rehearsal settings
+    script/domain/   parser, language detector, rehearsal settings
     models/          manifest, downloader, first-launch dialog, notifications
-    speech/          TTS, ASR, playback controller, mic session, cue model
+    speech/          TTS, voice preview, playback controller, cue model
     settings/        settings + diagnostics
   shared/ornaments/  painted theatre chrome and the download rings
   shared/widgets/    display text, the bottom vignette
@@ -21,7 +21,7 @@ lib/
 
 Playback has **one loop** (`PlaybackController._runLoop`) and it only stops for
 three reasons: the line finished, the user paused, or the user jumped. Every
-other event — rebuild, settings change, next-line synthesis, mic result — is
+other event — rebuild, settings change, next-line synthesis — is
 explicitly *not* a reason to stop. The old implementation subscribed to the
 player's completion state after starting it, so a line that completed early was
 missed and the loop skipped ahead, truncating lines 2, 3 and 4. Both fixes are
@@ -30,8 +30,7 @@ pinned by `test/playback_controller_test.dart`.
 ## Speech
 
 - Voice: Supertonic 3 int8 via sherpa-onnx `OfflineTts`.
-- Ears: NeMo FastConformer CTC ES int8 via sherpa-onnx `OfflineRecognizer`.
-- Both CPU, 2 threads. No CoreML/NNAPI claim: the published binaries do not
+- CPU, 2 threads. No CoreML/NNAPI claim: the published binaries do not
   implement those operators (sherpa-onnx issue #2443).
 
 Numbers and the rejected candidates are in `BENCHMARK.md`.

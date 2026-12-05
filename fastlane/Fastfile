@@ -84,8 +84,13 @@ end
 # `../`-relative.
 def build_ios_ipa_with_export(plist_path)
   defines = dart_defines
+  ipa_dir = File.join(Dir.pwd, "..", "build", "ios", "ipa")
+  # Remove any previous artifact so the glob below can only see the one this
+  # build produces. Otherwise a stale `ruway-adhoc.ipa` (which sorts before
+  # `ruway.ipa`) was picked and moved onto itself, installing an old build.
+  FileUtils.rm_f(Dir.glob(File.join(ipa_dir, "*.ipa")))
   sh("flutter build ipa --release --export-options-plist #{plist_path} #{defines.join(' ')}")
-  ipa = Dir.glob(File.join(Dir.pwd, "..", "build", "ios", "ipa", "*.ipa")).first
+  ipa = Dir.glob(File.join(ipa_dir, "*.ipa")).first
   UI.user_error!("No IPA found under build/ios/ipa — did 'flutter build ipa' succeed?") if ipa.nil?
   ipa
 end

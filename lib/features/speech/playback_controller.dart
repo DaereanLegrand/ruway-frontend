@@ -6,6 +6,7 @@ import 'package:just_audio/just_audio.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:sherpa_onnx/sherpa_onnx.dart' as sherpa;
 
+import '../../core/debug/log.dart';
 import '../library/widgets/voice_profiles.dart';
 import '../models/model_manifest.dart';
 import '../script/domain/rehearsal_settings.dart';
@@ -235,6 +236,7 @@ class PlaybackController extends ChangeNotifier {
   /// Called by the screen (or the actor's tap) to release a held line.
   /// Advancing always resolves any hold, so the loop can never wedge.
   void releaseHold() {
+    dlog('engine.releaseHold', 'hold=${_hold != null}');
     final completer = _hold;
     if (completer == null || completer.isCompleted) return;
     completer.complete();
@@ -404,6 +406,7 @@ class PlaybackController extends ChangeNotifier {
 
   /// Synthesizes one cue now (used by the bubble's own play button).
   Future<void> prepare(int cueIndex) async {
+    dlog('engine.prepare', 'cue $cueIndex');
     if (_disposed) return;
     if (cueIndex < 0 || cueIndex >= cues.length) return;
     await _ensureAudio(cues[cueIndex]);
@@ -413,6 +416,7 @@ class PlaybackController extends ChangeNotifier {
   /// awaiting a play-through would block the caller for the whole act.
   /// Use [done] if a caller genuinely needs to wait for the end.
   Future<void> play() async {
+    dlog('engine.play', 'called (playing=$_playing disposed=$_disposed index=$_index)');
     if (_disposed || _playing) return;
     // Let the previous run unwind before the player is touched again. Two
     // loops loading at once is exactly what makes just_audio abort a load
@@ -444,6 +448,7 @@ class PlaybackController extends ChangeNotifier {
   Future<void> get done => _done ?? Future.value();
 
   Future<void> pause() async {
+    dlog('engine.pause', 'called (playing=$_playing index=$_index)');
     if (!_playing) return;
     _playing = false;
     _generation++;
@@ -452,6 +457,7 @@ class PlaybackController extends ChangeNotifier {
     releaseHold();
     await player.pause();
     _resumeAt = player.position;
+    dlog('engine.pause', 'paused at $_resumeAt');
     notifyListeners();
   }
 
@@ -473,6 +479,7 @@ class PlaybackController extends ChangeNotifier {
 
   /// Jumps to [target] and, when [autoplay] is true, starts from its beginning.
   Future<void> seekTo(int target, {bool autoplay = true}) async {
+    dlog('engine.seekTo', 'rank $target autoplay=$autoplay');
     if (_disposed || cues.isEmpty) return;
     final clamped = target.clamp(0, cues.length - 1);
     _generation++;
@@ -494,6 +501,27 @@ class PlaybackController extends ChangeNotifier {
   }
 
   Future<void> replayCurrent() => seekTo(_index);
+
+  /// Tapping a bubble. If it is the line currently sounding, the tap pauses it
+  /// in place (the loop keeps the position, so a second tap resumes it); if it
+  /// is the paused current line, it resumes; any other line is jumped to and
+  /// starts. All three go through this one controller, so there is no second
+  /// audio path to race with the loop.
+  Future<void> toggleAt(int target) async {
+    dlog(
+      'engine.toggleAt',
+      'target=$target index=$_index playing=$_playing',
+    );
+    if (target == _index) {
+      if (_playing) {
+        await pause();
+      } else {
+        await play();
+      }
+      return;
+    }
+    await seekTo(target);
+  }
 
   /// Changing the cast or the settings invalidates cached audio but never the
   /// current line: playback keeps going, new settings apply from the next line.

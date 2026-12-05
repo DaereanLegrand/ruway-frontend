@@ -2,11 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/debug/log.dart';
 import '../../../core/design_tokens/app_colors.dart';
 import '../../../core/design_tokens/app_sizes.dart';
 import '../../../core/design_tokens/app_typography.dart';
 import '../../../core/router/route_paths.dart';
 import '../../../shared/ornaments/theatre_ornaments.dart';
+import '../../../shared/widgets/app_header.dart';
+import '../../../shared/widgets/app_spinner.dart';
 import '../../models/model_manifest.dart';
 import '../../models/providers/models_provider.dart';
 
@@ -19,60 +22,71 @@ class SettingsScreen extends ConsumerWidget {
     final installed = ref.watch(installedPacksProvider).value ?? const {};
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Ajustes')),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(
-          AppSpacing.screenHorizontal,
-          AppSpacing.sm,
-          AppSpacing.screenHorizontal,
-          AppSpacing.xxl,
-        ),
+      body: Stack(
         children: [
-          Text(
-            'MODELOS',
-            style: AppTypography.overline.copyWith(color: AppColors.muted),
-          ),
-          const SizedBox(height: 10),
-          if (manifest == null)
-            const Center(child: CircularProgressIndicator())
-          else
-            for (final pack in manifest.packs) ...[
-              _PackRow(pack: pack, installed: installed.contains(pack.id)),
-              const SizedBox(height: 10),
-            ],
-          const SizedBox(height: 12),
-          FilledButton.icon(
-            onPressed: () async {
-              final ok = await ref
-                  .read(downloadControllerProvider.notifier)
-                  .downloadAll();
-              if (ok && context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Modelos verificados e instalados.'),
+          const TopCurtain(),
+          AppHeaderBar(
+            showBack: true,
+            title: 'Ajustes',
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.screenHorizontal,
+                AppSpacing.sm,
+                AppSpacing.screenHorizontal,
+                AppSpacing.xxl,
+              ),
+              children: [
+                Text(
+                  'MODELOS',
+                  style: AppTypography.overline.copyWith(color: AppColors.muted),
+                ),
+                const SizedBox(height: 10),
+                if (manifest == null)
+                  const AppLoading()
+                else
+                  for (final pack in manifest.packs) ...[
+                    _PackRow(pack: pack, installed: installed.contains(pack.id)),
+                    const SizedBox(height: 10),
+                  ],
+                const SizedBox(height: 12),
+                FilledButton.icon(
+                  onPressed: tlog('settings.downloadModels', () async {
+                    final ok = await ref
+                        .read(downloadControllerProvider.notifier)
+                        .downloadAll();
+                    if (ok && context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Modelos verificados e instalados.'),
+                        ),
+                      );
+                    }
+                  }),
+                  icon: const Icon(Icons.download_rounded),
+                  label: const Text('Descargar o reparar modelos'),
+                ),
+                const SizedBox(height: 24),
+                const Center(child: PlaybillDivider()),
+                const SizedBox(height: 18),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.receipt_long_rounded),
+                  title: const Text('Diagnóstico'),
+                  subtitle: const Text('Archivos, tamaños, hashes y plataforma'),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: tlog(
+                    'settings.diagnostics',
+                    () => context.push(RoutePaths.diagnostics),
                   ),
-                );
-              }
-            },
-            icon: const Icon(Icons.download_rounded),
-            label: const Text('Descargar o reparar modelos'),
-          ),
-          const SizedBox(height: 24),
-          const Center(child: PlaybillDivider()),
-          const SizedBox(height: 18),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.receipt_long_rounded),
-            title: const Text('Diagnóstico'),
-            subtitle: const Text('Archivos, tamaños, hashes y plataforma'),
-            trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: () => context.push(RoutePaths.diagnostics),
-          ),
-          const SizedBox(height: 12),
-          Text(
-            'Ruway funciona sin cuenta, sin servidor y sin subir nada. Los guiones y las '
-            'grabaciones se quedan en este dispositivo.',
-            style: AppTypography.bodySmall.copyWith(color: AppColors.muted),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  'Ruway funciona sin cuenta, sin servidor y sin subir nada. Los guiones y las '
+                  'grabaciones se quedan en este dispositivo.',
+                  style: AppTypography.bodySmall.copyWith(color: AppColors.muted),
+                ),
+              ],
+            ),
           ),
         ],
       ),

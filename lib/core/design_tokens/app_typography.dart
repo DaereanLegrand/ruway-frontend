@@ -15,6 +15,9 @@ abstract final class AppTypography {
   static const String inter = 'Inter';
   static const String quicksand = 'Quicksand';
 
+  /// Playfair Display, used only for the home wordmark.
+  static const String playfairDisplay = 'Playfair Display';
+
   /// Retained name for the display serif; now Poltawski Nowy.
   static const String playfair = poltawski;
 

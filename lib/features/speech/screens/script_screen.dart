@@ -4,22 +4,20 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/debug/log.dart';
 import '../../../core/design_tokens/app_colors.dart';
 import '../../../core/design_tokens/app_sizes.dart';
 import '../../../core/design_tokens/app_typography.dart';
-import '../../../shared/ornaments/download_rings.dart';
 import '../../../shared/ornaments/theatre_ornaments.dart';
+import '../../../shared/widgets/app_header.dart';
+import '../../../shared/widgets/app_spinner.dart';
 import '../../../shared/widgets/glass_surface.dart';
-import '../../models/model_downloader.dart';
 import '../../models/model_manifest.dart';
 import '../../models/providers/models_provider.dart';
 import '../../script/domain/rehearsal_settings.dart';
 import '../../script/domain/script_model.dart';
-import '../../script/domain/script_scorer.dart';
 import '../../script/providers/library_provider.dart';
-import '../asr_engine.dart';
 import '../cue_model.dart';
-import '../mic_session.dart';
 import '../playback_controller.dart';
 import '../tts_engine.dart';
 import '../widgets/rehearsal_sheet.dart';
@@ -30,9 +28,12 @@ import '../widgets/rehearsal_sheet.dart';
 /// lit, and my own lines glow because it is my turn. There is no separate
 /// "Leer" screen and "Ensayar" screen — the cog changes what is shown.
 class ScriptScreen extends ConsumerStatefulWidget {
-  const ScriptScreen({super.key, required this.playId});
+  const ScriptScreen({super.key, required this.playId, this.startCueId});
 
   final String playId;
+
+  /// When set, the screen opens parked on this act/scene header's cue.
+  final String? startCueId;
 
   @override
   ConsumerState<ScriptScreen> createState() => _ScriptScreenState();
@@ -41,8 +42,6 @@ class ScriptScreen extends ConsumerStatefulWidget {
 class _ScriptScreenState extends ConsumerState<ScriptScreen> {
   PlaybackController? _controller;
   SupertonicTts? _tts;
-  MicSession? _mic;
-  SpanishAsr? _asr;
   bool _loading = true;
   String? _error;
   String? _myRoleId;
@@ -61,8 +60,10 @@ class _ScriptScreenState extends ConsumerState<ScriptScreen> {
   }
 
   Future<void> _bootstrap() async {
+    final t = dtimer('script.bootstrap');
     try {
       final manifest = await ref.read(modelManifestProvider.future);
+      t('manifest loaded');
       final pack = manifest.byKind(ModelKind.tts);
       if (pack == null) throw StateError('Falta el modelo de voz.');
       final support = await SupertonicTts.probe(pack);
@@ -71,8 +72,10 @@ class _ScriptScreenState extends ConsumerState<ScriptScreen> {
           support.reason ?? 'El motor de voz no está disponible.',
         );
       }
+      t('probe ok');
       final play = await ref.read(playProvider(widget.playId).future);
       if (play == null) throw StateError('Obra no encontrada.');
+      t('play loaded');
 
       // Resume the last rehearsal: role, settings and line.
       _myRoleId = play.myRoleId;
@@ -82,20 +85,12 @@ class _ScriptScreenState extends ConsumerState<ScriptScreen> {
         _settings = const RehearsalSettings();
       }
 
+      dlog('script.bootstrap', 'loading TTS engine (native, on UI isolate)');
       final tts = await SupertonicTts.load(pack);
+      t('TTS engine loaded');
       if (!mounted) {
         tts.dispose();
         return;
-      }
-      // The microphone is optional: recognition is a switch, not a screen.
-      final asrPack = manifest.byKind(ModelKind.asr);
-      SpanishAsr? asr;
-      if (asrPack != null && (await ModelDownloader().isInstalled(asrPack))) {
-        try {
-          asr = await SpanishAsr.load(asrPack);
-        } on Object {
-          asr = null;
-        }
       }
 
       final controller = PlaybackController(
@@ -105,26 +100,32 @@ class _ScriptScreenState extends ConsumerState<ScriptScreen> {
         pack: pack,
         tts: tts,
         player: JustAudioLinePlayer(),
-        startCueId: play.lastCueId,
+        startCueId: widget.startCueId ?? play.lastCueId,
       );
       controller.addListener(_onPlayback);
       controller.onMyTurnStarted = _onMyTurnStarted;
-      final mic = asr == null ? null : MicSession(asr: asr, pack: asrPack!);
-      mic?.addListener(_onPlayback);
       // Pick up anything rendered in a previous session before the first
       // frame, so a resumed script starts warm. Then render whatever is still
       // missing in the background and report the total progress.
       await controller.restore();
+      t('restored cache');
       if (!mounted) return;
       setState(() {
         _tts = tts;
-        _asr = asr;
-        _mic = mic;
         _controller = controller;
         _loading = false;
       });
+      t('screen ready');
+      // Land on the starting cue (a resumed line or the chosen scene) once the
+      // list has built.
+      final startCue = controller.index < controller.cues.length
+          ? controller.cues[controller.index]
+          : null;
+      _litCueId = startCue == null ? null : cueIdOf(startCue);
+      _scrollToLit();
       unawaited(controller.warmUp());
-    } on Object catch (error) {
+    } on Object catch (error, stack) {
+      dlog('script.bootstrap', 'FAILED: $error\n$stack');
       if (!mounted) return;
       setState(() {
         _error = '$error';
@@ -133,44 +134,25 @@ class _ScriptScreenState extends ConsumerState<ScriptScreen> {
     }
   }
 
-  /// The loop parked on my line. Arm the mic when the mode asks for it, and
-  /// remember which cue is being performed so a tap can finish it.
+  /// The loop parked on my line: remember which cue is being performed so a
+  /// tap can finish it.
   void _onMyTurnStarted(ScriptCue cue) {
     _performingCue = cue;
     if (mounted) setState(() {});
-    final mic = _mic;
-    if (mic != null && _settings.myTurn == MyTurn.listen) {
-      unawaited(mic.start());
-    }
   }
 
-  /// The actor (or the mic) finished their line: score it when listening, then
-  /// hand the turn back to the loop.
-  Future<void> _finishMyTurn({bool score = true}) async {
+  /// The actor finished their line: hand the turn back to the loop.
+  void _finishMyTurn() {
+    dlog('script.finishTurn', 'releasing hold (controller=${_controller != null})');
     final controller = _controller;
-    final cue = _performingCue;
     if (controller == null) return;
     _performingCue = null;
     if (mounted) setState(() {});
-
-    final mic = _mic;
-    if (mic != null && mic.recording) {
-      if (score && cue != null && _settings.myTurn == MyTurn.listen) {
-        final result = await mic.stopAndScore(
-          cueId: cueIdOf(cue),
-          expected: cue.text,
-        );
-        if (result != null && mounted) setState(() {});
-      } else {
-        await mic.cancel();
-      }
-    }
     controller.releaseHold();
   }
 
   void _onPlayback() {
     if (!mounted) return;
-    _pumpMicLevel();
     final cue = _controller?.current;
     final id = cue == null ? null : cueIdOf(cue);
     if (id != _litCueId) {
@@ -205,33 +187,27 @@ class _ScriptScreenState extends ConsumerState<ScriptScreen> {
     }
     _controller?.releaseHold();
     _controller?.removeListener(_onPlayback);
-    _mic?.removeListener(_onPlayback);
-    _mic?.dispose();
-    _asr?.dispose();
     _controller?.dispose();
     _tts?.dispose();
     _scroll.dispose();
     super.dispose();
   }
 
-  /// Pushes the mic level into the controller so the lit bubble pulses with the
-  /// actor's own voice.
-  void _pumpMicLevel() {
-    final mic = _mic;
-    final controller = _controller;
-    if (mic == null || controller == null) return;
-    if (mic.recording) controller.level = mic.level;
-  }
-
   Future<void> _openSettings() async {
     final controller = _controller;
     final play = controller?.script;
+    dlog('script.settings', 'opening (controller=${controller != null})');
     if (controller == null || play == null) return;
     final result = await showRehearsalSheet(
       context: context,
       play: play,
       settings: _settings,
       myRoleId: _myRoleId,
+    );
+    dlog(
+      'script.settings',
+      'sheet returned myRole=${result?.myRoleId} '
+          'myTurn=${result?.settings.myTurn}',
     );
     if (result == null || !mounted) return;
     setState(() {
@@ -248,7 +224,7 @@ class _ScriptScreenState extends ConsumerState<ScriptScreen> {
   @override
   Widget build(BuildContext context) {
     if (_loading) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      return const Scaffold(body: AppLoading(label: 'Preparando la obra…'));
     }
     if (_error != null) {
       return Scaffold(
@@ -264,7 +240,7 @@ class _ScriptScreenState extends ConsumerState<ScriptScreen> {
               ),
               const SizedBox(height: 16),
               OutlinedButton(
-                onPressed: () => context.pop(),
+                onPressed: tlog('script.back', () => context.pop()),
                 child: const Text('Volver'),
               ),
             ],
@@ -287,18 +263,19 @@ class _ScriptScreenState extends ConsumerState<ScriptScreen> {
           // One curtain widget, shared with every other screen, pinned to the
           // true top edge and drawn behind the transparent header.
           const TopCurtain(),
-          SafeArea(
-            bottom: false,
+          AppHeaderBar(
+            showBack: true,
+            title: play.title,
+            maxLines: 1,
+            actions: [
+              AppHeaderIconButton(
+                icon: Icons.tune_rounded,
+                tooltip: 'Cómo ensayar',
+                onPressed: tlog('script.settings', _openSettings),
+              ),
+            ],
             child: Column(
               children: [
-                _Header(
-                  play: play,
-                  onBack: () => context.pop(),
-                  onSettings: _openSettings,
-                  myRoleName: myRoleId == null
-                      ? null
-                      : play.characterById(myRoleId)?.name,
-                ),
                 // Whole-script readiness: how much of the play already has
                 // audio. It disappears once everything is rendered.
                 _WarmUpBar(controller: controller),
@@ -340,7 +317,10 @@ class _ScriptScreenState extends ConsumerState<ScriptScreen> {
                                       _ => null,
                                     }
                                   : null,
-                              onTap: () => controller.seekTo(i),
+                              onTap: tlog(
+                                'script.tapHeader.$i',
+                                () => controller.seekTo(i),
+                              )!,
                             );
                           }
                           return _ChatBubble(
@@ -356,18 +336,28 @@ class _ScriptScreenState extends ConsumerState<ScriptScreen> {
                             phase: controller.phaseOf(id),
                             ready: controller.isCueReady(i),
                             fill: controller.fillFor(id),
-                            score: _mic?.scores[id],
                             performing:
                                 _performingCue != null &&
                                 cueIdOf(_performingCue!) == id,
-                            onTap: () => controller.seekTo(i),
-                            onPrepare: () => controller.prepare(i),
-                            onFinishTurn: () => _finishMyTurn(),
-                            micError: _mic?.error,
+                            onTap: tlog(
+                              'script.tapBubble.$i',
+                              () => controller.toggleAt(i),
+                            )!,
+                            onPrepare: tlog(
+                              'script.prepare.$i',
+                              () => controller.prepare(i),
+                            )!,
+                            onFinishTurn: tlog(
+                              'script.finishTurn',
+                              _finishMyTurn,
+                            )!,
                             onHold: cue.block is ScriptLine
-                                ? () => _openExpressionMenu(
-                                    play,
-                                    cue.block as ScriptLine,
+                                ? tlog(
+                                    'script.holdLine.$i',
+                                    () => _openExpressionMenu(
+                                      play,
+                                      cue.block as ScriptLine,
+                                    ),
                                   )
                                 : null,
                           );
@@ -385,12 +375,8 @@ class _ScriptScreenState extends ConsumerState<ScriptScreen> {
                           strength: 0.9,
                           child: _Transport(
                             controller: controller,
-                            settings: _settings,
-                            onSettings: _openSettings,
-                            listening: _mic?.recording ?? false,
-                            micLevel: _mic?.level ?? 0,
                             performing: _performingCue != null,
-                            onFinishTurn: () => _finishMyTurn(),
+                            onFinishTurn: _finishMyTurn,
                             footlights: controller.level,
                           ),
                         ),
@@ -593,56 +579,6 @@ class _HeaderLine extends StatelessWidget {
   }
 }
 
-class _Header extends StatelessWidget {
-  const _Header({
-    required this.play,
-    required this.onBack,
-    required this.onSettings,
-    this.myRoleName,
-  });
-
-  final Play play;
-  final VoidCallback onBack;
-  final VoidCallback onSettings;
-  final String? myRoleName;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 4, 4, 0),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              IconButton(
-                tooltip: 'Volver',
-                onPressed: onBack,
-                icon: const Icon(Icons.arrow_back_rounded),
-              ),
-              const SizedBox(width: 4),
-              Expanded(
-                child: Text(
-                  play.title,
-                  style: AppTypography.displaySmall.copyWith(fontSize: 18),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              // Keep clear of the floating download rings.
-              const SizedBox(width: kDownloadRingsGutter - 16),
-            ],
-          ),
-          if (myRoleName != null)
-            Text(
-              'Tu eres: $myRoleName',
-              style: AppTypography.overline.copyWith(color: AppColors.gilt),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
 class _ChatBubble extends StatelessWidget {
   const _ChatBubble({
     super.key,
@@ -658,10 +594,8 @@ class _ChatBubble extends StatelessWidget {
     this.phase = CuePhase.missing,
     this.ready = false,
     this.fill = 0,
-    this.score,
     this.performing = false,
     this.onFinishTurn,
-    this.micError,
   });
 
   final ScriptCue cue;
@@ -686,15 +620,9 @@ class _ChatBubble extends StatelessWidget {
   /// in the character's colour; it replaces the per-line play symbol.
   final double fill;
 
-  /// The actor's score for this line, when recognition is on.
-  final RehearsalScore? score;
-
   /// The loop is parked on this line: it is the actor's turn right now.
   final bool performing;
   final VoidCallback? onFinishTurn;
-
-  /// Shown when the mic was requested and could not open.
-  final String? micError;
 
   bool get _isDirection => cue.block is StageDirection;
 
@@ -848,7 +776,7 @@ class _ChatBubble extends StatelessWidget {
                 if (!reveals && !performing)
                   Text(
                     settings.text == TextVisibility.none
-                        ? ScriptScorer.cue(cue.text)
+                        ? _promptCue(cue.text)
                         : '…',
                     style: AppTypography.direction.copyWith(
                       color: AppColors.parchmentMuted,
@@ -859,18 +787,10 @@ class _ChatBubble extends StatelessWidget {
                 // The bubble's own affordance. While the voice for this line is
                 // being generated it IS the spinner — no dead play button. The
                 // actor's turn is released from the transport, never from here.
-                if (performing)
-                  if (micError != null)
-                    Text(
-                      micError!,
-                      style: AppTypography.bodySmall.copyWith(
-                        color: AppColors.warning,
-                      ),
-                    )
-                else if (phase == CuePhase.rendering ||
-                    phase == CuePhase.queued ||
-                    phase == CuePhase.failed ||
-                    score != null)
+                if (!performing &&
+                    (phase == CuePhase.rendering ||
+                        phase == CuePhase.queued ||
+                        phase == CuePhase.failed))
                   Row(
                     children: [
                       // No per-line play symbol: the bubble IS the control, and its
@@ -893,9 +813,6 @@ class _ChatBubble extends StatelessWidget {
                           onTap: onTap,
                           onPrepare: onPrepare,
                         ),
-                      const Spacer(),
-                      if (score != null)
-                        _ScoreChip(score: score!, color: color),
                     ],
                   ),
               ],
@@ -1029,6 +946,19 @@ class _ChatBubble extends StatelessWidget {
   }
 }
 
+/// The last few words of a line, as a prompter feed instead of a row of dots.
+String _promptCue(String text, {int words = 4}) {
+  final tokens = text
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim()
+      .split(' ')
+      .where((w) => w.isNotEmpty)
+      .toList();
+  if (tokens.isEmpty) return text;
+  if (tokens.length <= words) return tokens.join(' ');
+  return '… ${tokens.sublist(tokens.length - words).join(' ')}';
+}
+
 /// The line's progress, painted as a background that fills from left to right.
 ///
 /// It replaces the per-line play symbol entirely. Another character's bubble is
@@ -1119,13 +1049,10 @@ class _BubbleAction extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            SizedBox(
-              width: 14,
-              height: 14,
-              child: CircularProgressIndicator(
-                strokeWidth: 1.8,
-                color: color.withValues(alpha: 0.9),
-              ),
+            AppSpinner(
+              size: 14,
+              strokeWidth: 1.8,
+              color: color.withValues(alpha: 0.9),
             ),
             const SizedBox(width: 8),
             Text(
@@ -1188,107 +1115,15 @@ class _BubbleAction extends StatelessWidget {
   }
 }
 
-/// The live microphone: a mic glyph and bars that move with the voice.
-class _MicWave extends StatelessWidget {
-  const _MicWave({required this.level});
-
-  final double level;
-
-  @override
-  Widget build(BuildContext context) {
-    final reduceMotion = MediaQuery.disableAnimationsOf(context);
-    return Semantics(
-      label: 'Micrófono abierto',
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          const Icon(Icons.mic_rounded, size: 16, color: AppColors.error),
-          const SizedBox(width: 8),
-          for (var i = 0; i < 9; i++)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 1.5),
-              child: Container(
-                width: 3,
-                height:
-                    4 +
-                    (reduceMotion ? 0.5 : (level * 18) * _shape(i)) +
-                    (reduceMotion ? 0 : 2),
-                decoration: BoxDecoration(
-                  color: AppColors.error.withValues(alpha: 0.45 + 0.55 * level),
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
-  /// A fixed per-bar multiplier so the bars look like a waveform, not a block.
-  static double _shape(int i) {
-    const shapes = [0.35, 0.7, 0.5, 1.0, 0.8, 1.0, 0.45, 0.75, 0.4];
-    return shapes[i % shapes.length];
-  }
-}
-
-/// "92 %" — the actor's own delivery score for this line.
-class _ScoreChip extends StatelessWidget {
-  const _ScoreChip({required this.score, required this.color});
-
-  final RehearsalScore score;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    final percent = score.percent;
-    final tone = percent >= 90
-        ? AppColors.success
-        : percent >= 65
-        ? AppColors.warning
-        : AppColors.error;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-      decoration: BoxDecoration(
-        color: tone.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: tone.withValues(alpha: 0.45)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(Icons.mic_rounded, size: 11, color: AppColors.muted),
-          const SizedBox(width: 4),
-          Text(
-            '$percent %',
-            style: AppTypography.metric.copyWith(fontSize: 11, color: tone),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _Transport extends StatelessWidget {
   const _Transport({
     required this.controller,
-    required this.settings,
-    required this.onSettings,
-    required this.listening,
-    required this.micLevel,
     required this.performing,
     required this.onFinishTurn,
     required this.footlights,
   });
 
   final PlaybackController controller;
-  final RehearsalSettings settings;
-  final VoidCallback onSettings;
-
-  /// Whether the microphone is open right now.
-  final bool listening;
-
-  /// 0…1 microphone level.
-  final double micLevel;
 
   /// The loop is parked on the actor's line.
   final bool performing;
@@ -1316,11 +1151,6 @@ class _Transport extends StatelessWidget {
                   ),
                 ),
               ),
-            if (listening)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: _MicWave(level: micLevel),
-              ),
             // Symmetric: the two outer utilities hug the edges, and the three
             // playback controls sit as one group in the exact centre.
             Row(
@@ -1328,14 +1158,17 @@ class _Transport extends StatelessWidget {
                 _CircleButton(
                   icon: Icons.replay_rounded,
                   semanticLabel: 'Repetir esta línea',
-                  onTap: () => controller.replayCurrent(),
+                  onTap: tlog('transport.replay', () => controller.replayCurrent()),
                 ),
                 const Spacer(),
                 _CircleButton(
                   icon: Icons.skip_previous_rounded,
                   semanticLabel: 'Línea anterior',
                   onTap: controller.index > 0
-                      ? () => controller.seekTo(controller.index - 1)
+                      ? tlog(
+                          'transport.prev',
+                          () => controller.seekTo(controller.index - 1),
+                        )
                       : null,
                 ),
                 const SizedBox(width: 12),
@@ -1347,7 +1180,7 @@ class _Transport extends StatelessWidget {
                     size: 62,
                     filled: true,
                     semanticLabel: 'Terminé mi línea',
-                    onTap: onFinishTurn,
+                    onTap: tlog('transport.finishTurn', onFinishTurn),
                   )
                 else
                   _CircleButton(
@@ -1359,26 +1192,30 @@ class _Transport extends StatelessWidget {
                     semanticLabel: controller.playing ? 'Pausa' : 'Reproducir',
                     onTap: !canPlay
                         ? null
-                        : () => controller.playing
-                              ? controller.pause()
-                              : controller.play(),
+                        : tlog(
+                            controller.playing
+                                ? 'transport.pause'
+                                : 'transport.play',
+                            () => controller.playing
+                                ? controller.pause()
+                                : controller.play(),
+                          ),
                   ),
                 const SizedBox(width: 12),
                 _CircleButton(
                   icon: Icons.skip_next_rounded,
                   semanticLabel: 'Línea siguiente',
                   onTap: controller.index < controller.cues.length - 1
-                      ? () => controller.seekTo(controller.index + 1)
+                      ? tlog(
+                          'transport.next',
+                          () => controller.seekTo(controller.index + 1),
+                        )
                       : null,
                 ),
                 const Spacer(),
-                // The cog. Everything else lives in here.
-                _CircleButton(
-                  icon: Icons.tune_rounded,
-                  semanticLabel: 'Cómo ensayar',
-                  filled: false,
-                  onTap: onSettings,
-                ),
+                // The right slot mirrors the replay button, keeping the group
+                // centred. The settings cog lives in the header.
+                const SizedBox(width: 46),
               ],
             ),
             // The footlights sit directly under the controls, inside the same
@@ -1501,6 +1338,7 @@ class _LineSheetState extends State<_LineSheet> {
               CheckboxListTile(
                 value: _tags.contains(tag),
                 onChanged: (on) {
+                  dlog('tap', 'lineSheet.expression.$tag($on)');
                   setState(() {
                     if (on == true) {
                       _tags.add(tag);
@@ -1547,18 +1385,23 @@ class _LineSheetState extends State<_LineSheet> {
               min: 0.6,
               max: 1.6,
               divisions: 20,
-              onChanged: (v) => setState(() {
-                _speed = v;
-                _overridden = true;
-              }),
+              onChanged: tlogValue<double>(
+                'lineSheet.speed',
+                (v) => setState(() {
+                  _speed = v;
+                  _overridden = true;
+                }),
+              ),
             ),
             if (_overridden)
               Align(
                 alignment: Alignment.centerLeft,
                 child: TextButton.icon(
-                  onPressed: () => setState(() {
-                    _overridden = false;
-                    _speed = widget.scriptSpeed;
+                  onPressed: tlog('lineSheet.resetSpeed', () {
+                    setState(() {
+                      _overridden = false;
+                      _speed = widget.scriptSpeed;
+                    });
                   }),
                   icon: const Icon(Icons.undo_rounded, size: 16),
                   label: const Text('Usar la velocidad del guion'),
@@ -1568,9 +1411,15 @@ class _LineSheetState extends State<_LineSheet> {
             SizedBox(
               width: double.infinity,
               child: FilledButton(
-                onPressed: () => Navigator.of(context).pop(
-                  _LineEdit(tags: _tags, speed: _overridden ? _speed : null),
-                ),
+                onPressed: tlog('lineSheet.save', () {
+                  dlog(
+                    'lineSheet.save',
+                    'tags=$_tags speed=${_overridden ? _speed : null}',
+                  );
+                  Navigator.of(context).pop(
+                    _LineEdit(tags: _tags, speed: _overridden ? _speed : null),
+                  );
+                }),
                 child: const Text('Guardar'),
               ),
             ),

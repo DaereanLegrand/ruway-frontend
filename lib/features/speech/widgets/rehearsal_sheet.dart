@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/debug/log.dart';
 import '../../../core/design_tokens/app_colors.dart';
 import '../../../core/design_tokens/app_sizes.dart';
 import '../../../core/design_tokens/app_typography.dart';
@@ -80,7 +81,10 @@ class _RehearsalSheetState extends State<_RehearsalSheet> {
                 runSpacing: 4,
                 children: [
                   Text('Cómo ensayar', style: AppTypography.displaySmall),
-                  TextButton(onPressed: _done, child: const Text('Listo')),
+                  TextButton(
+                    onPressed: tlog('rehearsal.done', _done),
+                    child: const Text('Listo'),
+                  ),
                 ],
               ),
               const SizedBox(height: 6),
@@ -114,7 +118,10 @@ class _RehearsalSheetState extends State<_RehearsalSheet> {
                               ? AppColors.stageInk
                               : AppColors.parchment,
                         ),
-                        onSelected: (_) => setState(() => _roleId = cast[i].id),
+                        onSelected: tlogValue<bool>(
+                          'rehearsal.role.${cast[i].id}',
+                          (_) => setState(() => _roleId = cast[i].id),
+                        ),
                       ),
                     ),
                 ],
@@ -132,14 +139,17 @@ class _RehearsalSheetState extends State<_RehearsalSheet> {
                 _PresetTile(
                   preset: preset,
                   selected: _isPreset(preset),
-                  onTap: () => setState(() {
-                    // The preset owns these three axes; speed and the display
-                    // switches are the user's and must survive the tap.
-                    _settings = _settings.copyWith(
-                      myTurn: preset.settings.myTurn,
-                      text: preset.settings.text,
-                    );
-                  }),
+                  onTap: tlog('rehearsal.preset.${preset.title}', () {
+                    dlog('rehearsal.preset', preset.title);
+                    setState(() {
+                      // The preset owns these three axes; speed and the display
+                      // switches are the user's and must survive the tap.
+                      _settings = _settings.copyWith(
+                        myTurn: preset.settings.myTurn,
+                        text: preset.settings.text,
+                      );
+                    });
+                  })!,
                 ),
                 const SizedBox(height: 8),
               ],
@@ -171,11 +181,6 @@ class _RehearsalSheetState extends State<_RehearsalSheet> {
                         MyTurn.hold,
                         'El app se calla y espero mi turno',
                         'Tú dices la línea. Después pulsas «Terminé».',
-                      ),
-                      (
-                        MyTurn.listen,
-                        'El app escucha y me corrige',
-                        'Micrófono abierto en tu línea; se compara con el guion.',
                       ),
                     ])
                       RadioListTile<MyTurn>(
@@ -274,16 +279,22 @@ class _RehearsalSheetState extends State<_RehearsalSheet> {
                 min: 0.6,
                 max: 1.6,
                 divisions: 20,
-                onChanged: (v) =>
-                    setState(() => _settings = _settings.copyWith(speed: v)),
+                onChanged: tlogValue<double>(
+                  'rehearsal.speed',
+                  (v) => setState(
+                    () => _settings = _settings.copyWith(speed: v),
+                  ),
+                ),
               ),
               if (_settings.speed != null)
                 Align(
                   alignment: Alignment.centerLeft,
                   child: TextButton(
-                    onPressed: () => setState(
-                      () => _settings = _settings.copyWith(clearSpeed: true),
-                    ),
+                    onPressed: tlog('rehearsal.clearSpeed', () {
+                      setState(
+                        () => _settings = _settings.copyWith(clearSpeed: true),
+                      );
+                    }),
                     child: Text(
                       'Usar la velocidad del guion '
                       '(${play.speed.toStringAsFixed(2)}×)',
