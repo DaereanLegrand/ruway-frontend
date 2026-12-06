@@ -156,6 +156,58 @@ class LibraryNotifier extends AsyncNotifier<List<Play>> {
     await refresh();
   }
 
+  /// Renames the play.
+  Future<void> rename(String playId, String title) async {
+    final play = _find(playId);
+    if (play == null || title.trim().isEmpty) return;
+    await save(play.withTitle(title.trim()));
+  }
+
+  /// Sets (or clears, with null) the actor's chosen character for the play.
+  Future<void> setMyRole(String playId, String? characterId) async {
+    final play = _find(playId);
+    if (play == null) return;
+    await save(play.withMyRole(characterId));
+  }
+
+  /// Edits a scene's act number/title and its own number/title.
+  Future<void> editScene({
+    required String playId,
+    required String sceneId,
+    required int actNumber,
+    required String actTitle,
+    required int sceneNumber,
+    required String sceneTitle,
+  }) async {
+    final play = _find(playId);
+    if (play == null) return;
+    final updated = play.withSceneEdited(
+      sceneId,
+      (scene) => scene.copyWith(
+        number: sceneNumber,
+        title: sceneTitle.trim(),
+      ),
+      (act) => act.copyWith(number: actNumber, title: actTitle.trim()),
+    );
+    dlog('library.editScene', 'scene=$sceneId act=$actNumber sc=$sceneNumber');
+    await save(updated);
+  }
+
+  /// Deletes a scene (and any act left empty).
+  Future<void> deleteScene(String playId, String sceneId) async {
+    final play = _find(playId);
+    if (play == null) return;
+    dlog('library.deleteScene', 'scene=$sceneId');
+    await save(play.withSceneRemoved(sceneId));
+  }
+
+  Play? _find(String playId) {
+    for (final p in state.value ?? const <Play>[]) {
+      if (p.id == playId) return p;
+    }
+    return null;
+  }
+
   Future<void> remove(String playId) async {
     await ref.read(playRepositoryProvider).delete(playId);
     await refresh();

@@ -29,7 +29,24 @@ Jardines de la residencia de LEONATA.
 | Anything else | A stage direction. |
 
 Everything before the first `ACTO` is front matter (title, speed, epigraph) and
-never becomes a phantom act.
+never becomes a phantom act — except that a **scene header with no preceding
+act** opens Act I, so a fragment that starts at `ESCENA 8. …` still keeps every
+line (it lands in Act I, scene 8).
+
+## Adding a scene in the app
+
+A play is built scene by scene. The playbill's header "+" opens "Añadir escena":
+
+- Paste or type the scene's text; the Acto / Escena / Título fields auto-fill
+  from any `ACTO`/`ESCENA` header in the text, and are never overwritten once you
+  type in them. A field the text does not provide is left for you to fill (the
+  app asks rather than guessing). Nothing is silently dropped.
+- "Copiar un ejemplo" (clipboard) fills the field with a short sample script.
+- Consecutive `NAME: text` lines with no blank line between them are each kept
+  as their own line.
+
+The scene is stored under the act/scene you name, merging into an existing act
+when the number matches.
 
 ## Per-message overrides
 

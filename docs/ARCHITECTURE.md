@@ -3,18 +3,20 @@
 ```
 lib/
   core/
+    debug/           the one logger: dlog / dtimer / tlog interaction wrappers
     design_tokens/   colors, typography, spacing, durations
     theme/           the single dark "stage" theme
-    router/          go_router routes (flat: library → playbill → script)
+    router/          go_router routes (library → playbill → script, settings)
     repositories/    play_repository (one JSON file per play, atomic writes)
   features/
-    library/         library screen, playbill, voice assignment
-    script/domain/   parser, language detector, rehearsal settings
-    models/          manifest, downloader, first-launch dialog, notifications
-    speech/          TTS, voice preview, playback controller, cue model
+    library/         library screen (home), playbill (play screen), voice profiles
+    script/domain/   parser, language detector, rehearsal settings, play model
+    models/          voice manifest, downloader, first-launch dialog, notifications
+    speech/          TTS, voice preview (worker isolate), playback controller,
+                     cue model, cast sheet, rehearsal sheet, script screen
     settings/        settings + diagnostics
-  shared/ornaments/  painted theatre chrome and the download rings
-  shared/widgets/    display text, the bottom vignette
+  shared/ornaments/  painted theatre chrome and the download ring
+  shared/widgets/    app_header (floating), app_spinner, display_text, vignette
 ```
 
 ## The one important invariant
@@ -85,20 +87,35 @@ background reports progress: it fills left→right.
 The playbill is the play's own name, nothing else: no eyebrow above it.
 
 - Title: `play.title.toUpperCase()`, centred, 40 pt `displayLarge`
-  (Poltawski Nowy), `maxLines: 2`, ellipsised rather than shrunk mid-word.
+  (Poltawski Nowy), `maxLines: 2`, ellipsised rather than shrunk mid-word. It is
+  wrapped by `_Title`, which in edit mode adds a pencil affordance and makes the
+  title tap-to-rename.
 - Under it, one meta line in `playMeta` (Barlow Condensed, caps, `gilt`):
   `N ACTO(S) · N ESCENA(S) · N LÍNEA(S)`.
 
-The script repeats that address, but per act/scene and without a bubble:
+The script repeats that address, per act and per scene, and **every** header is a
+visible anchor (so tapping a scene in the playbill lands on its own heading):
 
-- The act and its first scene share one centred `gilt` line
-  (`ACTO I · ESCENA 1`), and the scene's name sits on a second line directly
-  below it — larger (15 pt vs 12 pt) and darker (`AppColors.giltMuted`) so the
-  subject reads before its numbers.
-- The scene header that follows renders `SizedBox.shrink()`: the act already
-  printed it, so a script never shows the pair twice.
+- An act heading is a centred `gilt` label between two thin gilt rules
+  (`_Rule`), with the act title beneath it when present.
+- A scene heading is a smaller, left-aligned `gilt` label ("ESCENA 8") with the
+  scene title beneath it in `giltMuted`. Scene headings are never collapsed
+  away — an empty scene still shows its heading.
 - A heading is structure, not speech: it is never spoken, never veiled, and
   never a bubble.
+
+## §edit — editing the play (playbill)
+
+The playbill header carries a **pen** that toggles edit mode (pen ⇄ check):
+- The title becomes tappable → "Renombrar obra" (`showTextInputDialog`).
+- Each scene row swaps its chevron for **edit** (pencil) and **delete** (trash)
+  buttons. Edit opens a sheet to change act number/title and scene
+  number/title. Delete asks "¿Eliminar la escena?" first.
+- Long-pressing any scene row (in either mode) opens an Editar/Eliminar menu.
+
+Scene rows list the characters present in the scene (`Scene.speakerIds`,
+first-appearance order) in a small muted line; an empty scene reads
+"Sin personajes". The "Tu personaje: X" line sits under the Personajes button.
 
 ## §chrome — the curtain and the bottom vignette
 
@@ -134,7 +151,96 @@ model download.
   The cache key (`_cueId`) includes the line id, the voice id, the speed and
   the expression tags, so changing any input yields a different file and no
   stale audio can ever be played — invalidation is by key, not by deleting.
-- **The cast is fixed first**: `showVoiceSetupSheet` asks once (randomise or
-  set by hand) before the script opens, so the pre-render uses final voices.
+- **The cast is fixed first**: voices are chosen in the Personajes sheet
+  (`showCastSheet`) and saved with the play, so the pre-render uses final
+  voices. If an actor tapped play without casting, `assignVoices` hands out
+  distinct timbres deterministically.
 - Synthesising one line is the sherpa-onnx `OfflineTts` call; it is serialized
   inside `SupertonicTts` because the native engine is not re-entrant.
+
+## §chrome-header — the floating transparent header
+
+`AppHeaderBar` (`shared/widgets/app_header.dart`) is one header for every screen.
+In `floating: true` mode (used by the **home** and **playbill** screens) it does
+what Samay's header does: the body fills the whole screen and scrolls, while the
+header — a bare back arrow, title and actions, each in its own `GlassPill` (a
+blurred stadium capsule) — floats on top over a soft top gradient scrim. There is
+no solid bar. Content visibly passes *behind* the title and icons as you scroll.
+
+- `AppHeaderMetrics.heightOf(context)` is the reserved top offset (status inset +
+  outer pad + hero pad + row). A floating scroll view adds it to its top padding
+  so the first item is visible at rest; as you scroll, content slides under.
+- The scrim is only tall enough to keep the bare glyphs legible and fades to
+  transparent, so it reads as transparency, not a strip.
+- In `floating: false` (settings, diagnostics, and the dense script screen) the
+  child sits below the bar in a plain column.
+
+## §voice-preview — auditions off the UI isolate
+
+`VoicePreviewer` (`features/speech/voice_previewer.dart`) plays a short sample of
+each voice so a character can be auditioned in the Personajes sheet.
+
+- A **single persistent worker isolate** (`tts-worker`) owns the only extra TTS
+  engine. It loads the model once and serves render jobs **one at a time** over a
+  `ReceivePort` queue, so a warm that is still running and a tap from the sheet
+  never load a second engine or write the same WAV concurrently.
+- The UI isolate only starts/stops playback; the ~12 s warm of all ten voices
+  (once per install, and lazily when the sheet opens) never freezes a frame.
+- Each voice's WAV is rendered to the temp dir and reused. The per-voice control
+  shows **play ▸ → spinner (preparing) → wave (playing) → play ▸**.
+
+## §debug — the one logger
+
+`lib/core/debug/log.dart` is the single logging facility, always on in debug:
+
+- `dlog(tag, msg)` — timestamped line, tagged with the isolate role.
+- `dtimer(tag)` — a stopwatch whose call logs `elapsed · message` (used for
+  startup, the library load, the download, the script bootstrap, the worker).
+- `tlog` / `tlogAsync` / `tlogValue` — wrappers that log `[tap] <name>` then run
+  the callback. **Every interactive control is wrapped** (`onPressed:
+  tlog('screen.action', fn)`), so a misbehaving tap can be traced from the
+  console. Engine actions log `[engine.*]`; the download logs `[download*]`.
+- A debug-only `[heartbeat]` ticks every 250 ms on the UI isolate; a gap larger
+  than ~400 ms in the log means the main isolate blocked (how the download
+  freeze was found and proven fixed).
+
+## §data — the play model and its persistence
+
+`features/script/domain/script_model.dart`:
+
+```
+Play(id, title, cast[Character], acts[Act], speed, myRoleId, settingsJson,
+     lastCueId, sourceName, createdAt)
+  Character(id, name, voiceId?, isNarrator, gender?)
+  Act(number, title, scenes[Scene])
+    Scene(number, title, blocks[ScriptBlock])     // .speakerIds = present cast
+      ScriptLine(id, speakerId, text, number?, expression[], speed?)
+      StageDirection(id, text)
+```
+
+- **The cast is one list per play**; a character is one `Character`. Voices are
+  chosen per character and persisted on the character (`voiceId`).
+- **`myRoleId`** is the actor's own character, set from the Personajes sheet.
+- Edits are expressed as pure transforms on `Play`: `withTitle`, `withMyRole`,
+  `withSceneEdited` (act + scene number/title, re-sorted, empty acts dropped),
+  `withSceneRemoved`, `withVoices`, `withGender`, `withExpression`,
+  `withLineSpeed`, `withRehearsal`.
+- Persistence is one JSON file per play under `Documents/plays/`
+  (`PlayRepository`, atomic write via temp-then-rename). `LibraryNotifier`
+  (a Riverpod `AsyncNotifier`) is the single writer; `playProvider(id)` reads one
+  play from the loaded library so every screen watches the same object.
+
+## §routes — navigation
+
+Flat go_router (`core/router`):
+
+| Path | Screen |
+|---|---|
+| `/` | Library (home) |
+| `/play/:id` | Playbill (play screen) |
+| `/play/:id/script?cue=` | Script screen; `cue` parks on an act/scene header |
+| `/settings?from=` | Settings; `from` is the route its back arrow returns to |
+| `/settings/diagnostics` | Diagnostics |
+
+Back buttons `pop()` when they can and fall back to a known route, so they are
+never dead. Settings remembers where it was opened from (`settingsFrom`).

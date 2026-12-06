@@ -14,7 +14,9 @@ final routerProvider = GoRouter(
     GoRoute(path: RoutePaths.library, builder: (_, _) => const LibraryScreen()),
     GoRoute(
       path: RoutePaths.settings,
-      builder: (_, _) => const SettingsScreen(),
+      builder: (_, state) => SettingsScreen(
+        returnTo: state.uri.queryParameters['from'],
+      ),
     ),
     GoRoute(
       path: RoutePaths.diagnostics,

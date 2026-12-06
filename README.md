@@ -37,8 +37,8 @@ SHA-256 before use. Numbers: `docs/BENCHMARK.md`.
 
 ## Docs
 
-`docs/ARCHITECTURE.md` · `docs/SCRIPTS.md` · `docs/ENVIRONMENTS.md` ·
-`docs/BENCHMARK.md`. Agent rules: `AGENTS.md`.
+`docs/STATE.md` (current state) · `docs/ARCHITECTURE.md` · `docs/SCRIPTS.md` ·
+`docs/ENVIRONMENTS.md` · `docs/BENCHMARK.md`. Agent rules: `AGENTS.md`.
 
 ## License
 

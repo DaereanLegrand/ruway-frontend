@@ -14,7 +14,11 @@ import '../../models/model_manifest.dart';
 import '../../models/providers/models_provider.dart';
 
 class SettingsScreen extends ConsumerWidget {
-  const SettingsScreen({super.key});
+  const SettingsScreen({super.key, this.returnTo});
+
+  /// Where the back arrow returns to when this screen was opened from another
+  /// screen (e.g. the play screen). Null means the normal stack pop.
+  final String? returnTo;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -27,6 +31,17 @@ class SettingsScreen extends ConsumerWidget {
           const TopCurtain(),
           AppHeaderBar(
             showBack: true,
+            onBack: tlog('settings.back', () {
+              // Pop back to where we came from so the stack is preserved; only
+              // fall back to navigating when there is nothing to pop.
+              if (context.canPop()) {
+                context.pop();
+              } else if (returnTo != null) {
+                context.go(returnTo!);
+              } else {
+                context.go(RoutePaths.library);
+              }
+            }),
             title: 'Ajustes',
             child: ListView(
               padding: const EdgeInsets.fromLTRB(

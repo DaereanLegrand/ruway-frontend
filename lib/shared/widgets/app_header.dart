@@ -32,6 +32,18 @@ abstract final class AppHeaderMetrics {
   /// its own gap.
   static double heroTopPad(double statusTop) =>
       statusTop > 0 ? 0 : fallbackHeroTopPad;
+
+  /// Total vertical space the floating header occupies from the very top of the
+  /// screen (status inset included). A scroll view that lets its content pass
+  /// behind the transparent header must start its own top padding here so the
+  /// first item is never hidden at rest.
+  static double heightOf(BuildContext context) {
+    final statusTop = MediaQuery.paddingOf(context).top;
+    return statusTop +
+        headerOuterPad * 2 +
+        heroTopPad(statusTop) +
+        titleRowHeight;
+  }
 }
 
 /// A stadium capsule that blurs whatever is behind it, the iOS "liquid glass"
@@ -130,6 +142,7 @@ class AppHeaderBar extends StatelessWidget {
     this.onBack,
     this.maxLines = 1,
     this.child,
+    this.floating = false,
   });
 
   final String? title;
@@ -139,6 +152,13 @@ class AppHeaderBar extends StatelessWidget {
   final VoidCallback? onBack;
   final int maxLines;
   final Widget? child;
+
+  /// When true the [child] fills the whole screen and scrolls *behind* this
+  /// transparent header (which floats on top over a soft top scrim), the way
+  /// Samay's header works. The child's scroll view must add
+  /// [AppHeaderMetrics.heightOf] to its top padding so nothing is hidden at
+  /// rest. When false the child sits below the bar in a plain column.
+  final bool floating;
 
   @override
   Widget build(BuildContext context) {
@@ -230,14 +250,58 @@ class AppHeaderBar extends StatelessWidget {
       ),
     );
 
-    return SafeArea(
-      bottom: false,
-      child: Column(
-        children: [
-          bar,
-          Expanded(child: child ?? const SizedBox.shrink()),
-        ],
-      ),
+    if (!floating) {
+      return SafeArea(
+        bottom: false,
+        child: Column(
+          children: [
+            bar,
+            Expanded(child: child ?? const SizedBox.shrink()),
+          ],
+        ),
+      );
+    }
+
+    // Floating: the body fills the screen, the transparent header overlays it.
+    // A top scrim keeps the bare title and icons legible over passing content,
+    // fading out before the content band so it reads as transparency, not a bar.
+    final headerHeight = AppHeaderMetrics.heightOf(context);
+    return Stack(
+      children: [
+        Positioned.fill(child: child ?? const SizedBox.shrink()),
+        Positioned(
+          top: 0,
+          left: 0,
+          right: 0,
+          child: IgnorePointer(
+            child: SizedBox(
+              height: headerHeight + 16,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      AppColors.stageInk.withValues(alpha: 0.55),
+                      AppColors.stageInk.withValues(alpha: 0.0),
+                    ],
+                    stops: const [0.0, 1.0],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        Positioned(
+          top: 0,
+          left: 0,
+          right: 0,
+          child: SafeArea(
+            bottom: false,
+            child: bar,
+          ),
+        ),
+      ],
     );
   }
 }

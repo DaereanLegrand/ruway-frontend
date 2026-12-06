@@ -118,6 +118,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
         children: [
           const TopCurtain(),
           AppHeaderBar(
+            floating: true,
             actions: [
               // The ring shows only while the voice model is missing, and
               // disappears for good once it is installed.
@@ -132,9 +133,9 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
               ),
             ],
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(
+              padding: EdgeInsets.fromLTRB(
                 AppSpacing.screenHorizontal,
-                AppSpacing.sm,
+                AppHeaderMetrics.heightOf(context) + 8,
                 AppSpacing.screenHorizontal,
                 AppSpacing.xxl,
               ),
@@ -180,6 +181,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                   data: (plays) {
                     if (plays.isEmpty) return const _EmptyLibrary();
                     return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         for (final play in plays) ...[
                           _PlayCard(play: play),
@@ -408,11 +410,7 @@ class _PlayCard extends StatelessWidget {
                 runSpacing: 6,
                 children: [
                   for (var i = 0; i < cast.length; i++)
-                    _CastPill(
-                      name: cast[i].name,
-                      color: AppColors
-                          .castPastels[i % AppColors.castPastels.length],
-                    ),
+                    _CastPill(name: cast[i].name),
                 ],
               ),
             ],
@@ -424,23 +422,25 @@ class _PlayCard extends StatelessWidget {
 }
 
 class _CastPill extends StatelessWidget {
-  const _CastPill({required this.name, required this.color});
+  const _CastPill({required this.name});
 
   final String name;
-  final Color color;
 
   @override
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.16),
+        color: Colors.transparent,
         borderRadius: BorderRadius.circular(AppRadius.pill),
-        border: Border.all(color: color.withValues(alpha: 0.5)),
+        border: Border.all(color: AppColors.hairline),
       ),
       child: Text(
         name,
-        style: AppTypography.labelMedium.copyWith(color: color, fontSize: 11),
+        style: AppTypography.labelMedium.copyWith(
+          color: AppColors.parchmentMuted,
+          fontSize: 11,
+        ),
       ),
     );
   }

@@ -67,18 +67,18 @@ class _CastSheetState extends ConsumerState<_CastSheet> {
           controller: scroll,
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
           children: [
-            Wrap(
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 12,
-              runSpacing: 4,
+            Row(
               children: [
                 Text('Personajes', style: AppTypography.displaySmall),
-                TextButton(
+                const Spacer(),
+                IconButton(
+                  tooltip: 'Listo',
                   onPressed: tlog(
                     'cast.close',
                     () => Navigator.of(context).pop(),
                   ),
-                  child: const Text('Listo'),
+                  icon: const Icon(Icons.check_rounded, size: 26),
+                  color: AppColors.gilt,
                 ),
               ],
             ),
@@ -98,12 +98,31 @@ class _CastSheetState extends ConsumerState<_CastSheet> {
                   ),
                 ),
               )
-            else
+            else ...[
+              // "Tu personaje": the role the actor reads. Tapping a character's
+              // radio in the list sets it.
+              Text(
+                'TU PERSONAJE',
+                style: AppTypography.overline.copyWith(color: AppColors.muted),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                play.myRoleId == null
+                    ? 'Ninguno seleccionado'
+                    : (play.characterById(play.myRoleId!)?.name ?? ''),
+                style: AppTypography.bodyMedium.copyWith(
+                  color: play.myRoleId == null
+                      ? AppColors.muted
+                      : AppColors.gilt,
+                ),
+              ),
+              const SizedBox(height: 12),
               for (var i = 0; i < play.speakingCast.length; i++)
                 _CharacterTile(
                   index: i,
                   character: play.speakingCast[i],
                   voices: voices,
+                  isMe: play.myRoleId == play.speakingCast[i].id,
                   expanded: _expanded == play.speakingCast[i].id,
                   onToggle: tlog('cast.toggle.${play.speakingCast[i].id}', () {
                     setState(() {
@@ -111,6 +130,10 @@ class _CastSheetState extends ConsumerState<_CastSheet> {
                       _expanded = _expanded == id ? null : id;
                     });
                   })!,
+                  onSetMe: () {
+                    dlog('cast.setMe', play.speakingCast[i].id);
+                    _setMe(play, play.speakingCast[i].id);
+                  },
                   onPick: (voice) {
                     dlog(
                       'cast.onPick',
@@ -119,10 +142,16 @@ class _CastSheetState extends ConsumerState<_CastSheet> {
                     _assign(play, play.speakingCast[i], voice);
                   },
                 ),
+            ],
           ],
         );
       },
     );
+  }
+
+  Future<void> _setMe(Play play, String characterId) async {
+    await ref.read(libraryProvider.notifier).setMyRole(play.id, characterId);
+    dlog('cast.setMe', 'saved $characterId');
   }
 
   Future<void> _assign(Play play, Character character, VoiceOption voice) async {
@@ -149,16 +178,22 @@ class _CharacterTile extends ConsumerWidget {
     required this.index,
     required this.character,
     required this.voices,
+    required this.isMe,
     required this.expanded,
     required this.onToggle,
+    required this.onSetMe,
     required this.onPick,
   });
 
   final int index;
   final Character character;
   final List<VoiceOption> voices;
+
+  /// Whether this is the actor's own chosen role.
+  final bool isMe;
   final bool expanded;
   final VoidCallback onToggle;
+  final VoidCallback onSetMe;
   final ValueChanged<VoiceOption> onPick;
 
   @override
@@ -223,6 +258,19 @@ class _CharacterTile extends ConsumerWidget {
                             ),
                           ),
                         ],
+                      ),
+                    ),
+                    // Set "Tu personaje". A filled radio marks the actor's own
+                    // role; tapping it selects this character.
+                    IconButton(
+                      tooltip: isMe ? 'Tu personaje' : 'Marcar como mi personaje',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: tlog('cast.setMe.${character.id}', onSetMe),
+                      icon: Icon(
+                        isMe
+                            ? Icons.radio_button_checked_rounded
+                            : Icons.radio_button_unchecked_rounded,
+                        color: isMe ? color : AppColors.muted,
                       ),
                     ),
                     Icon(

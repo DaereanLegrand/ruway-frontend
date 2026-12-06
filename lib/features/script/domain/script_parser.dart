@@ -157,6 +157,10 @@ class ScriptParser {
 
       final sceneMatch = _scenePattern.firstMatch(text);
       if (sceneMatch != null) {
+        // A scene without an explicit ACTO belongs to Act I: a fragment that
+        // starts at "ESCENA 8" must still keep its lines instead of being
+        // dropped as front matter.
+        if (actNumber == 0) actNumber = 1;
         flushScene();
         sceneNumber = parseNumeral(sceneMatch.group(1)!) ?? sceneNumber + 1;
         sceneTitle = _cleanTitle(sceneMatch.group(2) ?? '');
@@ -383,7 +387,11 @@ class ScriptParser {
     var title = '';
     for (final paragraph in _paragraphs(source)) {
       if (paragraph.isBlank) continue;
-      final text = paragraph.text;
+      // Only the header's own physical line counts, so a title is never
+      // polluted by the paragraph that follows it when they share a block.
+      final text = paragraph.lines.isNotEmpty
+          ? paragraph.lines.first.trim()
+          : paragraph.text;
       final actMatch = _actPattern.firstMatch(text);
       if (actMatch != null) {
         act = parseNumeral(actMatch.group(1)!);

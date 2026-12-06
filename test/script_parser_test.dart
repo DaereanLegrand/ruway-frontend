@@ -190,6 +190,20 @@ Nota: esto no habla.
   });
 
   group('fragments', () {
+    test('a scene with no act keeps its lines under Act I', () {
+      final play = const ScriptParser().parse(
+        'ESCENA 8. LA VENTANA\n\nEs de noche.\n\n'
+        '1. DON JUAN: Aquí.\n\n2. CLAUDIO: ¿Estás seguro?\n',
+        playId: 'p',
+      );
+      expect(play.acts, hasLength(1));
+      expect(play.acts.single.number, 1);
+      expect(play.acts.single.scenes.single.number, 8);
+      expect(play.acts.single.scenes.single.title, 'LA VENTANA');
+      expect(play.allLines, hasLength(2));
+      expect(play.speakingCast.map((c) => c.name), ['Don Juan', 'Claudio']);
+    });
+
     test('structureOf reads the act and scene a fragment declares', () {
       final s = ScriptParser.structureOf(
         'ACTO II\n\nESCENA 3. LA PUERTA\n\nANA: Hola.\n',

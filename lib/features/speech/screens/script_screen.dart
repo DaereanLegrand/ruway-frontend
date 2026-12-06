@@ -8,6 +8,7 @@ import '../../../core/debug/log.dart';
 import '../../../core/design_tokens/app_colors.dart';
 import '../../../core/design_tokens/app_sizes.dart';
 import '../../../core/design_tokens/app_typography.dart';
+import '../../../core/router/route_paths.dart';
 import '../../../shared/ornaments/theatre_ornaments.dart';
 import '../../../shared/widgets/app_header.dart';
 import '../../../shared/widgets/app_spinner.dart';
@@ -265,6 +266,13 @@ class _ScriptScreenState extends ConsumerState<ScriptScreen> {
           const TopCurtain(),
           AppHeaderBar(
             showBack: true,
+            onBack: tlog('script.back', () {
+              if (context.canPop()) {
+                context.pop();
+              } else {
+                context.go(RoutePaths.play(play.id));
+              }
+            }),
             title: play.title,
             maxLines: 1,
             actions: [
@@ -297,26 +305,15 @@ class _ScriptScreenState extends ConsumerState<ScriptScreen> {
                             id,
                             () => GlobalKey(),
                           );
-                          // An act and its first scene are one line on the
-                          // page, as they are in a printed script: the act
-                          // renders both and the following scene header
-                          // renders nothing.
+                          // Act and scene headers are always visible anchors,
+                          // so tapping any scene in the playbill lands on its
+                          // own heading — even a scene that has no lines yet.
                           if (cue.block is ScriptHeader) {
                             final header = cue.block as ScriptHeader;
-                            if (!header.isAct) {
-                              return const SizedBox.shrink();
-                            }
                             return _HeaderLine(
                               key: key,
-                              act: header,
-                              scene: i + 1 < controller.cues.length
-                                  ? switch (controller.cues[i + 1].block) {
-                                      ScriptHeader(isAct: false, :final label,
-                                          :final title) =>
-                                        (label: label, title: title),
-                                      _ => null,
-                                    }
-                                  : null,
+                              header: header,
+                              isFirstOfAct: cue.isFirstOfAct,
                               onTap: tlog(
                                 'script.tapHeader.$i',
                                 () => controller.seekTo(i),
@@ -521,51 +518,70 @@ class _WarmUpBar extends StatelessWidget {
 class _HeaderLine extends StatelessWidget {
   const _HeaderLine({
     super.key,
-    required this.act,
-    required this.scene,
+    required this.header,
+    required this.isFirstOfAct,
     required this.onTap,
   });
 
-  final ScriptHeader act;
-  final ({String label, String title})? scene;
+  final ScriptHeader header;
+
+  /// The act heading gets a little more air above it than a scene heading.
+  final bool isFirstOfAct;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final scene = this.scene;
-    final labels = scene == null
-        ? act.label
-        : '${act.label}   ·   ${scene.label}';
-    // The title under the labels: the scene's when there is one, else the
-    // act's own, else nothing (a bare `ACTO I` heading stays a single line).
-    final title = (scene == null ? act.title : scene.title).trim();
-
+    final title = header.title.trim();
+    final isAct = header.isAct;
+    // A scene heading is indented and one size down from the act heading, so
+    // the structure reads: ACTO I, then each ESCENA beneath it.
     return GestureDetector(
       onTap: onTap,
       behavior: HitTestBehavior.opaque,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 18, 20, 14),
+        padding: EdgeInsets.fromLTRB(20, isAct && isFirstOfAct ? 22 : 16, 20, 8),
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
-              labels,
-              textAlign: TextAlign.center,
-              style: AppTypography.playMeta.copyWith(
-                fontFamily: AppTypography.poltawski,
-                fontSize: 12,
-                letterSpacing: 0.8,
-                fontWeight: FontWeight.w600,
-                color: AppColors.gilt,
-              ),
-            ),
-            if (title.isNotEmpty) ...[
-              const SizedBox(height: 2),
+            if (isAct)
+              Row(
+                children: [
+                  const Expanded(child: _Rule()),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: Text(
+                      header.label,
+                      style: AppTypography.playMeta.copyWith(
+                        fontFamily: AppTypography.poltawski,
+                        fontSize: 14,
+                        letterSpacing: 1.4,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.gilt,
+                      ),
+                    ),
+                  ),
+                  const Expanded(child: _Rule()),
+                ],
+              )
+            else
               Text(
-                title,
-                textAlign: TextAlign.center,
+                header.label,
                 style: AppTypography.playMeta.copyWith(
                   fontFamily: AppTypography.poltawski,
-                  fontSize: 15,
+                  fontSize: 12,
+                  letterSpacing: 1.0,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.gilt,
+                ),
+              ),
+            if (title.isNotEmpty) ...[
+              const SizedBox(height: 3),
+              Text(
+                title,
+                textAlign: isAct ? TextAlign.center : TextAlign.start,
+                style: AppTypography.playMeta.copyWith(
+                  fontFamily: AppTypography.poltawski,
+                  fontSize: isAct ? 17 : 15,
                   letterSpacing: 1.2,
                   fontWeight: FontWeight.w700,
                   color: AppColors.giltMuted,
@@ -576,6 +592,16 @@ class _HeaderLine extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// A thin gilt rule used beside the act label.
+class _Rule extends StatelessWidget {
+  const _Rule();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(height: 1, color: AppColors.gilt.withValues(alpha: 0.4));
   }
 }
 

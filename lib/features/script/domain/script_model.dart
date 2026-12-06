@@ -234,10 +234,24 @@ class Scene {
 
   Iterable<ScriptLine> get lines => blocks.whereType<ScriptLine>();
 
-  Scene copyWith({List<ScriptBlock>? blocks}) => Scene(
+  /// The ids of the characters who actually speak in this scene, in order of
+  /// first appearance.
+  List<String> get speakerIds {
+    final seen = <String>[];
+    for (final line in lines) {
+      if (!seen.contains(line.speakerId)) seen.add(line.speakerId);
+    }
+    return seen;
+  }
+
+  Scene copyWith({
+    int? number,
+    String? title,
+    List<ScriptBlock>? blocks,
+  }) => Scene(
     id: id,
-    number: number,
-    title: title,
+    number: number ?? this.number,
+    title: title ?? this.title,
     blocks: blocks ?? this.blocks,
   );
 
@@ -278,8 +292,12 @@ class Act {
 
   Iterable<ScriptLine> get lines => scenes.expand((s) => s.lines);
 
-  Act copyWith({List<Scene>? scenes}) =>
-      Act(id: id, number: number, title: title, scenes: scenes ?? this.scenes);
+  Act copyWith({int? number, String? title, List<Scene>? scenes}) => Act(
+    id: id,
+    number: number ?? this.number,
+    title: title ?? this.title,
+    scenes: scenes ?? this.scenes,
+  );
 
   Map<String, Object?> toJson() => {
     'id': id,
@@ -395,6 +413,59 @@ class Play {
         if (c.id == characterId) c.copyWith(gender: gender) else c,
     ],
   );
+
+  /// Returns a copy with the play's title changed.
+  Play withTitle(String newTitle) => copyWith(title: newTitle);
+
+  /// Returns a copy with the actor's chosen role set (or cleared when null).
+  Play withMyRole(String? characterId) => Play._(
+    id: id,
+    title: title,
+    cast: cast,
+    acts: acts,
+    sourceName: sourceName,
+    createdAt: createdAt,
+    speed: speed,
+    myRoleId: characterId,
+    settingsJson: settingsJson,
+    lastCueId: lastCueId,
+  );
+
+  /// Replaces the scene matching [sceneId] with the result of [edit], then
+  /// re-sorts acts and scenes by number. Acts left with no scenes are dropped.
+  Play withSceneEdited(
+    String sceneId,
+    Scene Function(Scene scene) edit,
+    Act Function(Act act) editAct,
+  ) {
+    final nextActs = <Act>[];
+    for (final act in acts) {
+      var touched = false;
+      final scenes = [
+        for (final scene in act.scenes)
+          if (scene.id == sceneId) (touched = true, edit(scene)).$2 else scene,
+      ];
+      var nextAct = act;
+      if (touched) {
+        nextAct = editAct(act.copyWith(scenes: scenes));
+        scenes.sort((a, b) => a.number.compareTo(b.number));
+        nextAct = nextAct.copyWith(scenes: scenes);
+      }
+      if (nextAct.scenes.isNotEmpty) nextActs.add(nextAct);
+    }
+    nextActs.sort((a, b) => a.number.compareTo(b.number));
+    return copyWith(acts: nextActs);
+  }
+
+  /// Returns a copy with the scene [sceneId] removed and empty acts dropped.
+  Play withSceneRemoved(String sceneId) {
+    final nextActs = <Act>[];
+    for (final act in acts) {
+      final scenes = act.scenes.where((s) => s.id != sceneId).toList();
+      if (scenes.isNotEmpty) nextActs.add(act.copyWith(scenes: scenes));
+    }
+    return copyWith(acts: nextActs);
+  }
 
   /// Returns a copy with [lineId]'s expression tags replaced.
   Play withExpression(String lineId, List<String> expression) {
