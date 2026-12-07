@@ -134,6 +134,10 @@ class _CastSheetState extends ConsumerState<_CastSheet> {
                     dlog('cast.setMe', play.speakingCast[i].id);
                     _setMe(play, play.speakingCast[i].id);
                   },
+                  onClearMe: () {
+                    dlog('cast.clearMe', play.speakingCast[i].id);
+                    _clearMe(play);
+                  },
                   onPick: (voice) {
                     dlog(
                       'cast.onPick',
@@ -152,6 +156,11 @@ class _CastSheetState extends ConsumerState<_CastSheet> {
   Future<void> _setMe(Play play, String characterId) async {
     await ref.read(libraryProvider.notifier).setMyRole(play.id, characterId);
     dlog('cast.setMe', 'saved $characterId');
+  }
+
+  Future<void> _clearMe(Play play) async {
+    await ref.read(libraryProvider.notifier).setMyRole(play.id, null);
+    dlog('cast.clearMe', 'cleared');
   }
 
   Future<void> _assign(Play play, Character character, VoiceOption voice) async {
@@ -182,6 +191,7 @@ class _CharacterTile extends ConsumerWidget {
     required this.expanded,
     required this.onToggle,
     required this.onSetMe,
+    required this.onClearMe,
     required this.onPick,
   });
 
@@ -194,6 +204,7 @@ class _CharacterTile extends ConsumerWidget {
   final bool expanded;
   final VoidCallback onToggle;
   final VoidCallback onSetMe;
+  final VoidCallback onClearMe;
   final ValueChanged<VoiceOption> onPick;
 
   @override
@@ -260,19 +271,21 @@ class _CharacterTile extends ConsumerWidget {
                         ],
                       ),
                     ),
-                    // Set "Tu personaje". A filled radio marks the actor's own
-                    // role; tapping it selects this character.
-                    IconButton(
-                      tooltip: isMe ? 'Tu personaje' : 'Marcar como mi personaje',
-                      visualDensity: VisualDensity.compact,
-                      onPressed: tlog('cast.setMe.${character.id}', onSetMe),
-                      icon: Icon(
-                        isMe
-                            ? Icons.radio_button_checked_rounded
-                            : Icons.radio_button_unchecked_rounded,
-                        color: isMe ? color : AppColors.muted,
+                    // A person symbol marks the actor's own role; nothing is
+                    // shown on the other characters. Set/clear from the row's
+                    // expanded menu (below), not here.
+                    if (isMe)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 2),
+                        child: Tooltip(
+                          message: 'Tu personaje',
+                          child: Icon(
+                            Icons.person_rounded,
+                            color: color,
+                            size: 20,
+                          ),
+                        ),
                       ),
-                    ),
                     Icon(
                       expanded
                           ? Icons.expand_less_rounded
@@ -289,6 +302,38 @@ class _CharacterTile extends ConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    // Set this character as "Tu personaje" (or clear it).
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4, bottom: 4),
+                      child: SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: isMe ? color : AppColors.parchment,
+                            side: BorderSide(
+                              color: isMe
+                                  ? color
+                                  : AppColors.border.withValues(alpha: 0.6),
+                            ),
+                          ),
+                          onPressed: tlog(
+                            'cast.setMe.${character.id}',
+                            isMe ? onClearMe : onSetMe,
+                          ),
+                          icon: Icon(
+                            isMe
+                                ? Icons.person_off_rounded
+                                : Icons.person_rounded,
+                            size: 18,
+                          ),
+                          label: Text(
+                            isMe
+                                ? 'Quitar como mi personaje'
+                                : 'Elegir como mi personaje',
+                          ),
+                        ),
+                      ),
+                    ),
                     for (final (gender, label) in const [
                       ('f', 'Femeninas'),
                       ('m', 'Masculinas'),

@@ -89,10 +89,15 @@ isolate so they never touch the loop. Pinned by `test/playback_controller_test.d
 - The post-download freeze and slow relaunch were caused by the voice-preview
   warm (145 MB engine + 10 samples) running synchronously on the UI isolate at
   startup/after download. It now runs in a persistent worker isolate, warmed only
-  after a download and when the cast sheet opens. Measured with a UI heartbeat:
-  during download and the ~12 s warm the main-isolate gap stayed ≤ ~254 ms.
-- Remaining known cost: opening a play loads the playback TTS engine on the UI
-  isolate (~440 ms, behind a spinner) — a brief jank, not a freeze.
+  after a download and when the cast sheet opens.
+- **All native TTS work — engine load and every synthesis call — runs in worker
+  isolates** (`tts_worker.dart`), for both playback and voice audition. Opening a
+  play no longer loads the engine on the UI isolate; the "Preparando la voz" bar
+  advances while the UI stays responsive and spinners animate. Measured with the
+  UI heartbeat over a full session: max main-isolate gap ~435 ms (a single
+  startup hitch), no per-line stalls.
+- WAV encoding is pure Dart (`wav_writer.dart`), so no native init is needed on
+  the UI isolate to cache a rendered line.
 
 ## Loading, headers, chrome
 

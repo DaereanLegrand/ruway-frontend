@@ -4,7 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:sherpa_onnx/sherpa_onnx.dart' as sherpa;
+import 'wav_writer.dart';
 
 import '../../core/debug/log.dart';
 import '../library/widgets/voice_profiles.dart';
@@ -25,7 +25,8 @@ abstract interface class LineWriter {
   });
 }
 
-/// The shipped writer: sherpa-onnx's WAV encoder.
+/// The shipped writer: a pure-Dart WAV encoder (no native binding needed on
+/// the calling isolate, so it is safe to use from the UI isolate).
 class SherpaLineWriter implements LineWriter {
   const SherpaLineWriter();
 
@@ -34,15 +35,11 @@ class SherpaLineWriter implements LineWriter {
     required String path,
     required Float32List samples,
     required int sampleRate,
-  }) async {
-    final ok = sherpa.writeWave(
-      filename: path,
-      samples: samples,
-      sampleRate: sampleRate,
-    );
-    if (!ok) throw StateError('No se pudo escribir $path');
-    return File(path);
-  }
+  }) => const WavWriter().write(
+    path: path,
+    samples: samples,
+    sampleRate: sampleRate,
+  );
 }
 
 /// One cached line of audio.
@@ -671,7 +668,8 @@ class PlaybackController extends ChangeNotifier {
       completer.complete(audio);
       notifyListeners();
       return audio;
-    } on Object catch (error) {
+    } on Object catch (error, stack) {
+      dlog('engine.render', 'FAILED $id: $error\n$stack');
       _error = 'No se pudo generar la línea: $error';
       _phases[id] = CuePhase.failed;
       completer.complete(null);

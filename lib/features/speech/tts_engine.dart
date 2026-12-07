@@ -6,6 +6,7 @@ import 'package:sherpa_onnx/sherpa_onnx.dart' as sherpa;
 
 import '../models/model_downloader.dart';
 import '../models/model_manifest.dart';
+import 'tts_worker.dart';
 
 /// A rendered line of speech.
 class RenderedSpeech {
@@ -35,24 +36,31 @@ class TtsSupport {
       TtsSupport(available: false, reason: reason);
 }
 
-/// Thin, testable wrapper over sherpa-onnx's `OfflineTts` for Supertonic.
+/// The playback TTS surface. The concrete implementation decides where the
+/// native engine lives; callers only ever [speak] and get samples back.
 ///
-/// One instance holds one loaded engine. Callers must [dispose] it; synthesis
-/// is serialized internally because the native engine is not re-entrant and
-/// keeps a single voice table.
-class SupertonicTts {
-  SupertonicTts._(this._tts, this.pack);
+/// Everything that touches sherpa-onnx must be behind this interface so the
+/// production build can run it in a worker isolate while tests inject a fake.
+abstract interface class SupertonicTts {
+  /// The pack this engine speaks with.
+  ModelPack get pack;
 
-  final sherpa.OfflineTts _tts;
-  final ModelPack pack;
-  bool _disposed = false;
-  Future<void> _queue = Future.value();
+  /// Synthesises [text] with the voice [sid] at [speed].
+  Future<RenderedSpeech> speak({
+    required String text,
+    required int sid,
+    double speed,
+    String language,
+    int numSteps,
+  });
 
-  /// Loads the engine from an installed pack directory.
-  ///
-  /// Returns a [TtsSupport] failure rather than throwing when the platform or
-  /// files cannot support the engine, so the UI can explain itself.
-  static Future<TtsSupport> probe(ModelPack pack) async {
+  /// Releases the engine (and its isolate, if any).
+  Future<void> dispose();
+}
+
+/// Platform/filesystem support check, independent of where the engine runs.
+abstract final class TtsProbe {
+  static Future<TtsSupport> check(ModelPack pack) async {
     if (kIsWeb) {
       return TtsSupport.unavailable(
         'El motor de voz no está disponible en la web.',
@@ -73,8 +81,70 @@ class SupertonicTts {
     }
     return TtsSupport.ok;
   }
+}
 
-  static Future<SupertonicTts> load(ModelPack pack) async {
+/// The production engine: every native call happens in a background worker
+/// isolate ([TtsWorkerHandle]), so the UI isolate is never blocked loading the
+/// model or synthesising a line.
+class WorkerSupertonicTts implements SupertonicTts {
+  WorkerSupertonicTts._(this._worker, this.pack);
+
+  final TtsWorkerHandle _worker;
+  @override
+  final ModelPack pack;
+
+  /// Spawns the worker and loads the engine there. Does not block the UI
+  /// isolate: the 145 MB load runs off-thread.
+  static Future<WorkerSupertonicTts> load(ModelPack pack) async {
+    final dir = await ModelDownloader().packDirectory(pack.id);
+    final worker = await TtsWorkerHandle.spawn(
+      packDir: dir.path,
+      numThreads: pack.numThreads,
+    );
+    return WorkerSupertonicTts._(worker, pack);
+  }
+
+  @override
+  Future<RenderedSpeech> speak({
+    required String text,
+    required int sid,
+    double speed = 1.0,
+    String language = 'es',
+    int numSteps = 8,
+  }) async {
+    final stopwatch = Stopwatch()..start();
+    final result = await _worker.render(
+      text: text,
+      sid: sid,
+      speed: speed,
+      numSteps: numSteps,
+      language: language,
+    );
+    stopwatch.stop();
+    return RenderedSpeech(
+      samples: result.samples,
+      sampleRate: result.sampleRate,
+      elapsed: stopwatch.elapsed,
+    );
+  }
+
+  @override
+  Future<void> dispose() => _worker.dispose();
+}
+
+/// The native engine on the CALLING isolate. Used by tests and as a fallback
+/// where spawning an isolate is undesirable; production playback uses
+/// [WorkerSupertonicTts].
+class LocalSupertonicTts implements SupertonicTts {
+  LocalSupertonicTts._(this._tts, this.pack);
+
+  final sherpa.OfflineTts _tts;
+  @override
+  final ModelPack pack;
+  bool _disposed = false;
+  Future<void> _queue = Future.value();
+
+  static Future<LocalSupertonicTts> load(ModelPack pack) async {
     final dir = await ModelDownloader().packDirectory(pack.id);
     await sherpa.initBindingsAsync();
     final config = sherpa.OfflineTtsConfig(
@@ -94,12 +164,10 @@ class SupertonicTts {
       ),
       maxNumSentences: 2,
     );
-    return SupertonicTts._(sherpa.OfflineTts(config), pack);
+    return LocalSupertonicTts._(sherpa.OfflineTts(config), pack);
   }
 
-  /// Synthesizes [text] with the voice [sid] at [speed].
-  ///
-  /// Calls are serialized; a second request waits for the first to finish.
+  @override
   Future<RenderedSpeech> speak({
     required String text,
     required int sid,
@@ -135,7 +203,8 @@ class SupertonicTts {
     return completer;
   }
 
-  void dispose() {
+  @override
+  Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
     _tts.free();

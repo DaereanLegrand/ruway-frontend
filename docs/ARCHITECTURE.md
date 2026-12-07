@@ -34,6 +34,17 @@ pinned by `test/playback_controller_test.dart`.
 - Voice: Supertonic 3 int8 via sherpa-onnx `OfflineTts`.
 - CPU, 2 threads. No CoreML/NNAPI claim: the published binaries do not
   implement those operators (sherpa-onnx issue #2443).
+- **All native speech work runs in a worker isolate.** Loading the ~145 MB
+  engine and every `generateWithConfig` call happen in one long-lived isolate
+  (`lib/features/speech/tts_worker.dart`, `TtsWorkerHandle`); the UI isolate only
+  awaits replies. Both playback (`WorkerSupertonicTts`) and voice audition
+  (`VoicePreviewer`) share this design — the engine is not re-entrant, so each
+  handle serialises jobs. This is what keeps the UI from freezing while the
+  script warms up (the "Preparando la voz" bar advances smoothly and spinners
+  animate). A debug `[heartbeat]` proves the UI isolate keeps ticking.
+- WAVs are encoded in **pure Dart** (`lib/features/speech/wav_writer.dart`), not
+  via sherpa's `writeWave` — the latter needs the native bindings initialised on
+  the calling (UI) isolate. The writer needs no native init.
 
 Numbers and the rejected candidates are in `BENCHMARK.md`.
 
@@ -155,6 +166,11 @@ model download.
   (`showCastSheet`) and saved with the play, so the pre-render uses final
   voices. If an actor tapped play without casting, `assignVoices` hands out
   distinct timbres deterministically.
+- **"Tu personaje"** (`Play.myRoleId`) is set from the Personajes sheet: a person
+  icon marks it in the list, and each character's expanded menu has an
+  "Elegir/Quitar como mi personaje" action. My own lines are held (or read,
+  depending on the mode) rather than synthesised, and are excluded from the
+  warm-up's render set.
 - Synthesising one line is the sherpa-onnx `OfflineTts` call; it is serialized
   inside `SupertonicTts` because the native engine is not re-entrant.
 
@@ -180,14 +196,13 @@ no solid bar. Content visibly passes *behind* the title and icons as you scroll.
 `VoicePreviewer` (`features/speech/voice_previewer.dart`) plays a short sample of
 each voice so a character can be auditioned in the Personajes sheet.
 
-- A **single persistent worker isolate** (`tts-worker`) owns the only extra TTS
-  engine. It loads the model once and serves render jobs **one at a time** over a
-  `ReceivePort` queue, so a warm that is still running and a tap from the sheet
-  never load a second engine or write the same WAV concurrently.
-- The UI isolate only starts/stops playback; the ~12 s warm of all ten voices
-  (once per install, and lazily when the sheet opens) never freezes a frame.
-- Each voice's WAV is rendered to the temp dir and reused. The per-voice control
-  shows **play ▸ → spinner (preparing) → wave (playing) → play ▸**.
+- It shares the same **worker-isolate design** as playback
+  (`tts_worker.dart`, one `TtsWorkerHandle` per warm/audition). The UI isolate
+  only starts/stops playback; the ~12 s warm of all ten voices (once per
+  install, and lazily when the sheet opens) never freezes a frame.
+- Samples come back from the worker and are encoded to the temp dir with the
+  pure-Dart `WavWriter`, then reused. The per-voice control shows
+  **play ▸ → spinner (preparing) → wave (playing) → play ▸**.
 
 ## §debug — the one logger
 

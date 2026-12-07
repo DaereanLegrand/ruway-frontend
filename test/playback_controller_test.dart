@@ -38,7 +38,7 @@ class FakeTts implements SupertonicTts {
   }
 
   @override
-  void dispose() {}
+  Future<void> dispose() async {}
 }
 
 /// Writes plain files; the real writer needs native sherpa bindings.

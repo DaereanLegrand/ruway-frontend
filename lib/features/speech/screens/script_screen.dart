@@ -43,6 +43,10 @@ class ScriptScreen extends ConsumerStatefulWidget {
 class _ScriptScreenState extends ConsumerState<ScriptScreen> {
   PlaybackController? _controller;
   SupertonicTts? _tts;
+
+  /// Resolved once while the widget is mounted, so [dispose] can persist the
+  /// session without touching `ref` after unmount.
+  LibraryNotifier? _library;
   bool _loading = true;
   String? _error;
   String? _myRoleId;
@@ -67,13 +71,14 @@ class _ScriptScreenState extends ConsumerState<ScriptScreen> {
       t('manifest loaded');
       final pack = manifest.byKind(ModelKind.tts);
       if (pack == null) throw StateError('Falta el modelo de voz.');
-      final support = await SupertonicTts.probe(pack);
+      final support = await TtsProbe.check(pack);
       if (!support.available) {
         throw StateError(
           support.reason ?? 'El motor de voz no está disponible.',
         );
       }
       t('probe ok');
+      _library = ref.read(libraryProvider.notifier);
       final play = await ref.read(playProvider(widget.playId).future);
       if (play == null) throw StateError('Obra no encontrada.');
       t('play loaded');
@@ -86,11 +91,11 @@ class _ScriptScreenState extends ConsumerState<ScriptScreen> {
         _settings = const RehearsalSettings();
       }
 
-      dlog('script.bootstrap', 'loading TTS engine (native, on UI isolate)');
-      final tts = await SupertonicTts.load(pack);
-      t('TTS engine loaded');
+      dlog('script.bootstrap', 'loading TTS engine in worker isolate');
+      final tts = await WorkerSupertonicTts.load(pack);
+      t('TTS engine loaded (worker)');
       if (!mounted) {
-        tts.dispose();
+        await tts.dispose();
         return;
       }
 
@@ -181,15 +186,20 @@ class _ScriptScreenState extends ConsumerState<ScriptScreen> {
 
   @override
   void dispose() {
-    // Persist quietly; the notifier is safe to touch during dispose.
+    // Persist quietly. Capture the notifier synchronously here: `ref` must
+    // never be used after the widget is unmounted, but the notifier object is
+    // still safe to call.
     final controller = _controller;
-    if (controller != null) {
-      _persistSetup(_myRoleId, _settings);
+    final notifier = _library;
+    if (controller != null && notifier != null) {
+      _persistSetupWith(notifier, controller, _myRoleId, _settings);
     }
     _controller?.releaseHold();
     _controller?.removeListener(_onPlayback);
     _controller?.dispose();
-    _tts?.dispose();
+    // Disposal frees the worker isolate; fire-and-forget is fine here because
+    // nothing else will use it after this screen is gone.
+    unawaited(_tts?.dispose() ?? Future.value());
     _scroll.dispose();
     super.dispose();
   }
@@ -394,6 +404,22 @@ class _ScriptScreenState extends ConsumerState<ScriptScreen> {
   Future<void> _persistSetup(String? roleId, RehearsalSettings settings) async {
     final controller = _controller;
     if (controller == null) return;
+    await _persistSetupWith(
+      ref.read(libraryProvider.notifier),
+      controller,
+      roleId,
+      settings,
+    );
+  }
+
+  /// Persists via an already-resolved [notifier] so it is safe in `dispose`
+  /// (no `ref` access after unmount).
+  Future<void> _persistSetupWith(
+    LibraryNotifier notifier,
+    PlaybackController controller,
+    String? roleId,
+    RehearsalSettings settings,
+  ) async {
     final play = controller.script;
     final cue = controller.index < controller.cues.length
         ? controller.cues[controller.index]
@@ -403,7 +429,7 @@ class _ScriptScreenState extends ConsumerState<ScriptScreen> {
       settingsJson: settings.toJson(),
       lastCueId: cue == null ? null : cueIdOf(cue),
     );
-    await ref.read(libraryProvider.notifier).save(updated);
+    await notifier.save(updated);
   }
 
   /// Long-press a message: its delivery tags and, when it needs to differ from
