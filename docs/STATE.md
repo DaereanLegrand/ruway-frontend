@@ -1,6 +1,6 @@
 # Current state
 
-Version **0.3.0+4** (`com.qallariy.ruway`).
+Version **0.4.0+5** (`com.qallariy.ruway`).
 
 This document is the honest snapshot of what Ruway is and does today: features,
 flows, constraints, and what is deliberately not there. Pair it with
