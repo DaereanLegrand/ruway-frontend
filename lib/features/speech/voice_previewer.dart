@@ -10,6 +10,7 @@ import '../../core/debug/log.dart';
 import '../models/model_downloader.dart';
 import '../models/model_manifest.dart';
 import '../models/providers/models_provider.dart';
+import 'tts_engine.dart';
 import 'tts_worker.dart';
 import 'wav_writer.dart';
 
@@ -31,33 +32,36 @@ class VoicePreviewer extends ChangeNotifier {
   /// The worker is created lazily on the first warm/play, off the UI isolate.
   TtsWorkerHandle? _worker;
   Future<TtsWorkerHandle>? _workerFuture;
-
   Future<bool>? _warming;
 
-  final Map<int, String> _samples = {};
+  /// Rendered sample path by voice id.
+  final Map<String, String> _samples = {};
 
-  int? get playingSid => _playingSid;
-  int? _playingSid;
+  /// Resolved engine voice by voice id (reference audio / sid), built once.
+  final Map<String, TtsVoice> _voices = {};
+
+  String? get playingVoiceId => _playingVoiceId;
+  String? _playingVoiceId;
 
   /// Increments on every [play]/[stop] so a superseded clip cannot clear the
   /// state of the one that replaced it.
   int _generation = 0;
 
-  bool get playing => _playingSid != null;
+  bool get playing => _playingVoiceId != null;
 
-  int? get preparingSid => _preparingSid;
-  int? _preparingSid;
+  String? get preparingVoiceId => _preparingVoiceId;
+  String? _preparingVoiceId;
 
   bool _dirsResolved = false;
   late String _outDir;
   late String _packDir;
-  late int _numThreads;
+  late ModelPack _pack;
 
   Future<void> _resolveDirs(ModelPack pack) async {
     if (_dirsResolved) return;
     _outDir = (await getTemporaryDirectory()).path;
-    _packDir = (await ModelDownloader().packDirectory(pack.id)).path;
-    _numThreads = pack.numThreads;
+    _packDir = (await ModelPackStore().packDirectory(pack.id)).path;
+    _pack = pack;
     _dirsResolved = true;
   }
 
@@ -67,11 +71,22 @@ class VoicePreviewer extends ChangeNotifier {
       await _resolveDirs(pack);
       final worker = await TtsWorkerHandle.spawn(
         packDir: _packDir,
-        numThreads: _numThreads,
+        engine: pack.engine,
+        provider: providerFor(pack),
+        numThreads: pack.numThreads,
+        pocket: pack.pocket,
       );
       _worker = worker;
       return worker;
     }();
+  }
+
+  Future<TtsVoice> _voiceOf(VoiceOption option) async {
+    final existing = _voices[option.id];
+    if (existing != null) return existing;
+    final resolved = await TtsVoice.resolve(_pack, option);
+    _voices[option.id] = resolved;
+    return resolved;
   }
 
   /// Renders every voice's sample on the worker (idempotent).
@@ -84,12 +99,12 @@ class VoicePreviewer extends ChangeNotifier {
     final t = dtimer('preview.warm');
     final pack = manifest.byKind(ModelKind.tts);
     if (pack == null) return false;
-    final sids = [for (final v in pack.voices) v.sid];
+    final voices = pack.voices;
     try {
       final worker = await _ensureWorker(pack);
-      for (final sid in sids) {
-        if (!_samples.containsKey(sid)) {
-          await _renderToOne(worker, sid);
+      for (final voice in voices) {
+        if (!_samples.containsKey(voice.id)) {
+          await _renderVoice(worker, voice);
         }
       }
       t('warmed ${_samples.length} voice(s)');
@@ -98,55 +113,59 @@ class VoicePreviewer extends ChangeNotifier {
       dlog('preview.warm', 'failed: $error\n$stack');
       return false;
     } finally {
-      if (_samples.length < sids.length) _warming = null;
+      if (_samples.length < voices.length) _warming = null;
     }
   }
 
   /// Renders a single voice on the worker if it is not cached yet.
-  Future<String?> _ensureSample(int sid) async {
-    final existing = _samples[sid];
+  Future<String?> _ensureSample(VoiceOption option) async {
+    final existing = _samples[option.id];
     if (existing != null && await File(existing).exists()) return existing;
     final pack = manifest.byKind(ModelKind.tts);
     if (pack == null) return null;
-    _preparingSid = sid;
+    _preparingVoiceId = option.id;
     notifyListeners();
     try {
       final worker = await _ensureWorker(pack);
-      return await _renderToOne(worker, sid);
+      return await _renderVoice(worker, option);
     } finally {
-      _preparingSid = null;
+      _preparingVoiceId = null;
       notifyListeners();
     }
   }
 
-  /// Renders [sid]'s sample on [worker] and writes it to the temp dir.
-  Future<String?> _renderToOne(TtsWorkerHandle worker, int sid) async {
+  /// Renders [option]'s sample on [worker] and writes it to the temp dir.
+  Future<String?> _renderVoice(TtsWorkerHandle worker, VoiceOption option) async {
+    final pack = manifest.byKind(ModelKind.tts)!;
+    final voice = await _voiceOf(option);
     final result = await worker.render(
       text: kVoiceSampleText,
-      sid: sid,
       speed: 1.0,
-      numSteps: 8,
+      numSteps: pack.numSteps,
       language: 'es',
+      referenceAudio: voice.referenceAudio,
+      referenceSampleRate: voice.referenceSampleRate,
+      sid: voice.sid,
     );
     if (result.samples.isEmpty) return null;
     final file = await const WavWriter().write(
-      path: '$_outDir/ruway_voice_$sid.wav',
+      path: '$_outDir/ruway_voice_${option.id}.wav',
       samples: result.samples,
       sampleRate: result.sampleRate,
     );
-    _samples[sid] = file.path;
+    _samples[option.id] = file.path;
     return file.path;
   }
 
-  /// Speaks [sid]; replaces any preview already playing.
-  Future<void> play(int sid) async {
+  /// Speaks [option]; replaces any preview already playing.
+  Future<void> play(VoiceOption option) async {
     final generation = ++_generation;
-    // Do NOT mark it "playing" yet: `_ensureSample` sets `preparingSid`, and the
-    // UI must show a spinner (not a wave) until the audio actually starts.
+    // Do NOT mark it "playing" yet: `_ensureSample` sets `preparingVoiceId`, and
+    // the UI must show a spinner (not a wave) until the audio actually starts.
     try {
-      final path = await _ensureSample(sid);
+      final path = await _ensureSample(option);
       if (path == null || generation != _generation) return;
-      _playingSid = sid;
+      _playingVoiceId = option.id;
       notifyListeners();
       await _player.stop();
       if (generation != _generation) return;
@@ -154,10 +173,10 @@ class VoicePreviewer extends ChangeNotifier {
       if (generation != _generation) return;
       await _player.play();
     } on Object catch (error) {
-      dlog('preview.play', 'sid $sid failed: $error');
+      dlog('preview.play', 'voice ${option.id} failed: $error');
     } finally {
       if (generation == _generation) {
-        _playingSid = null;
+        _playingVoiceId = null;
         notifyListeners();
       }
     }
@@ -165,7 +184,7 @@ class VoicePreviewer extends ChangeNotifier {
 
   Future<void> stop() async {
     _generation++;
-    _playingSid = null;
+    _playingVoiceId = null;
     notifyListeners();
     await _player.stop();
   }

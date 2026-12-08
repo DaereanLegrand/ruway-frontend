@@ -1,6 +1,8 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:ruway/features/models/model_manifest.dart';
+import 'package:ruway/features/speech/wav_writer.dart';
 import 'package:sherpa_onnx/sherpa_onnx.dart' as sherpa;
 
 /// Headless benchmark for a model pack directory.
@@ -65,6 +67,15 @@ class TtsBenchResult {
   }
 }
 
+/// Loads the first voice's bundled reference clip from [packDir].
+Float32List _loadReference(ModelPack pack, Directory packDir) {
+  final ref = pack.voices.firstOrNull?.reference;
+  if (ref == null) return Float32List(0);
+  final file = File('${packDir.path}/$ref');
+  if (!file.existsSync()) return Float32List(0);
+  return WavWriter.decode(file.readAsBytesSync()).samples;
+}
+
 /// Runs the TTS half of the benchmark against an installed pack.
 Future<List<TtsBenchResult>> runTtsBench(
   ModelPack pack,
@@ -75,14 +86,14 @@ Future<List<TtsBenchResult>> runTtsBench(
   final loadWatch = Stopwatch()..start();
   final config = sherpa.OfflineTtsConfig(
     model: sherpa.OfflineTtsModelConfig(
-      supertonic: sherpa.OfflineTtsSupertonicModelConfig(
-        durationPredictor: '${packDir.path}/duration_predictor.int8.onnx',
-        textEncoder: '${packDir.path}/text_encoder.int8.onnx',
-        vectorEstimator: '${packDir.path}/vector_estimator.int8.onnx',
-        vocoder: '${packDir.path}/vocoder.int8.onnx',
-        ttsJson: '${packDir.path}/tts.json',
-        unicodeIndexer: '${packDir.path}/unicode_indexer.bin',
-        voiceStyle: '${packDir.path}/voice.bin',
+      pocket: sherpa.OfflineTtsPocketModelConfig(
+        lmFlow: '${packDir.path}/${pack.pocket!.lmFlow}',
+        lmMain: '${packDir.path}/${pack.pocket!.lmMain}',
+        encoder: '${packDir.path}/${pack.pocket!.encoder}',
+        decoder: '${packDir.path}/${pack.pocket!.decoder}',
+        textConditioner: '${packDir.path}/${pack.pocket!.textConditioner}',
+        vocabJson: '${packDir.path}/${pack.pocket!.vocabJson}',
+        tokenScoresJson: '${packDir.path}/${pack.pocket!.tokenScoresJson}',
       ),
       numThreads: numThreads ?? pack.numThreads,
       debug: false,
@@ -93,15 +104,19 @@ Future<List<TtsBenchResult>> runTtsBench(
   loadWatch.stop();
   final loadMs = loadWatch.elapsedMilliseconds;
 
+  final reference = _loadReference(pack, packDir);
+
   final results = <TtsBenchResult>[];
   for (final line in benchLines) {
     final watch = Stopwatch()..start();
     final audio = tts.generateWithConfig(
       text: line.text,
       config: sherpa.OfflineTtsGenerationConfig(
-        sid: 0,
         speed: 1.0,
-        extra: {'lang': 'es', 'num_steps': pack.numSteps},
+        referenceAudio: reference,
+        referenceSampleRate: pack.sampleRate,
+        numSteps: pack.numSteps,
+        extra: {'lang': 'es'},
       ),
     );
     watch.stop();

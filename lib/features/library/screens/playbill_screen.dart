@@ -8,17 +8,15 @@ import '../../../core/design_tokens/app_colors.dart';
 import '../../../core/design_tokens/app_sizes.dart';
 import '../../../core/design_tokens/app_typography.dart';
 import '../../../core/router/route_paths.dart';
-import '../../../shared/ornaments/download_rings.dart';
 import '../../../shared/ornaments/theatre_ornaments.dart';
 import '../../../shared/widgets/app_header.dart';
 import '../../../shared/widgets/app_spinner.dart';
-import '../../models/model_manifest.dart';
-import '../../models/providers/models_provider.dart';
 import '../../script/domain/language_detector.dart';
 import '../../script/domain/script_model.dart';
 import '../../script/domain/script_parser.dart';
 import '../../script/providers/library_provider.dart';
 import '../../speech/widgets/cast_sheet.dart';
+import '../widgets/export_sheet.dart';
 
 /// The play screen: the title, the one play control, the cast button, and the
 /// play's structure — every act and scene in order.
@@ -45,11 +43,6 @@ class _PlaybillScreenState extends ConsumerState<PlaybillScreen> {
   @override
   Widget build(BuildContext context) {
     final asyncPlay = ref.watch(playProvider(widget.playId));
-    final installed =
-        ref.watch(installedPacksProvider).value ?? const <String>{};
-    final manifest = ref.watch(modelManifestProvider).value;
-    final ttsPack = manifest?.byKind(ModelKind.tts);
-    final ttsReady = ttsPack != null && installed.contains(ttsPack.id);
 
     return Scaffold(
       body: Stack(
@@ -66,6 +59,19 @@ class _PlaybillScreenState extends ConsumerState<PlaybillScreen> {
               }
             }),
             actions: [
+              AppHeaderIconButton(
+                icon: Icons.ios_share_rounded,
+                tooltip: 'Compartir obra',
+                onPressed: asyncPlay.hasValue && asyncPlay.value != null
+                    ? tlog(
+                        'playbill.share',
+                        () => showExportSheet(
+                          context: context,
+                          play: asyncPlay.value!,
+                        ),
+                      )
+                    : null,
+              ),
               AppHeaderIconButton(
                 icon: _editing ? Icons.check_rounded : Icons.edit_rounded,
                 tooltip: _editing ? 'Terminar de editar' : 'Editar obra',
@@ -89,12 +95,7 @@ class _PlaybillScreenState extends ConsumerState<PlaybillScreen> {
                 if (play == null) {
                   return const Center(child: Text('Esta obra ya no existe.'));
                 }
-                return _PlayBody(
-                  play: play,
-                  ttsReady: ttsReady,
-                  editing: _editing,
-                  onDownload: () => showDownloadSheet(context),
-                );
+                return _PlayBody(play: play, editing: _editing);
               },
             ),
           ),
@@ -123,17 +124,10 @@ class _PlaybillScreenState extends ConsumerState<PlaybillScreen> {
 }
 
 class _PlayBody extends ConsumerWidget {
-  const _PlayBody({
-    required this.play,
-    required this.ttsReady,
-    required this.editing,
-    required this.onDownload,
-  });
+  const _PlayBody({required this.play, required this.editing});
 
   final Play play;
-  final bool ttsReady;
   final bool editing;
-  final VoidCallback onDownload;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -141,7 +135,7 @@ class _PlayBody extends ConsumerWidget {
       play.allLines.map((l) => l.text).join(' '),
     );
     final hasLines = play.allLines.isNotEmpty;
-    final canPlay = ttsReady && language.supported && hasLines;
+    final canPlay = language.supported && hasLines;
     final myRole = play.myRoleId == null
         ? null
         : play.characterById(play.myRoleId!);
@@ -188,12 +182,10 @@ class _PlayBody extends ConsumerWidget {
                 canPlay: canPlay,
                 languageReason: language.reason,
                 hasLines: hasLines,
-                ttsReady: ttsReady,
                 onPlay: tlog(
                   'playbill.play',
                   () => context.push(RoutePaths.script(play.id)),
                 )!,
-                onDownload: tlog('playbill.download', onDownload)!,
               ),
             ],
           ),
@@ -222,7 +214,7 @@ class _PlayBody extends ConsumerWidget {
             child: Text(
               !hasLines
                   ? 'Añade una escena para empezar.'
-                  : (language.reason ?? 'Falta la voz'),
+                  : (language.reason ?? 'Idioma no soportado'),
               style: AppTypography.bodySmall.copyWith(color: AppColors.muted),
             ),
           ),
@@ -259,6 +251,11 @@ class _PlayBody extends ConsumerWidget {
                 )!,
                 onEdit: () => _editScene(context, ref, play, act, scene),
                 onDelete: () => _deleteScene(context, ref, play, scene),
+                onExport: () => showExportSheet(
+                  context: context,
+                  play: play,
+                  target: ExportTarget.scene(act: act, scene: scene),
+                ),
               ),
           ],
         const SizedBox(height: 24),
@@ -414,6 +411,7 @@ class _SceneRow extends StatelessWidget {
     required this.onOpen,
     required this.onEdit,
     required this.onDelete,
+    required this.onExport,
   });
 
   final Play play;
@@ -423,6 +421,7 @@ class _SceneRow extends StatelessWidget {
   final VoidCallback onOpen;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
+  final VoidCallback onExport;
 
   @override
   Widget build(BuildContext context) {
@@ -543,6 +542,14 @@ class _SceneRow extends StatelessWidget {
           ),
         ),
         PopupMenuItem(
+          value: 'export',
+          child: ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(Icons.ios_share_rounded),
+            title: Text('Compartir escena'),
+          ),
+        ),
+        PopupMenuItem(
           value: 'delete',
           child: ListTile(
             contentPadding: EdgeInsets.zero,
@@ -555,6 +562,9 @@ class _SceneRow extends StatelessWidget {
     if (choice == 'edit') {
       dlog('playbill', 'long-press edit ${scene.id}');
       onEdit();
+    } else if (choice == 'export') {
+      dlog('playbill', 'long-press export ${scene.id}');
+      onExport();
     } else if (choice == 'delete') {
       dlog('playbill', 'long-press delete ${scene.id}');
       onDelete();
@@ -578,46 +588,38 @@ class _PersonajesButton extends StatelessWidget {
   }
 }
 
-/// One circle: play when the voice is installed and the play has lines,
-/// download when the voice is missing.
+/// One circle: play when the play has lines and the language is supported.
 class _PlayControl extends StatelessWidget {
   const _PlayControl({
     required this.canPlay,
     required this.languageReason,
     required this.hasLines,
-    required this.ttsReady,
     required this.onPlay,
-    required this.onDownload,
   });
 
   final bool canPlay;
   final String? languageReason;
   final bool hasLines;
-  final bool ttsReady;
   final VoidCallback onPlay;
-  final VoidCallback onDownload;
 
   @override
   Widget build(BuildContext context) {
     final blocked = !canPlay;
-    final downloadWhenBlocked = !ttsReady;
     return Semantics(
       button: true,
-      label: blocked ? (downloadWhenBlocked ? 'Descargar modelos' : 'Empezar') : 'Empezar',
-      hint: blocked ? (languageReason ?? 'Falta la voz') : null,
+      label: blocked ? 'Empezar' : 'Empezar',
+      hint: blocked ? (languageReason ?? 'Idioma no soportado') : null,
       child: Material(
         color: blocked ? AppColors.stageInkAlt : AppColors.gilt,
         shape: const CircleBorder(),
         child: InkWell(
           customBorder: const CircleBorder(),
-          onTap: blocked ? (downloadWhenBlocked ? onDownload : null) : onPlay,
+          onTap: blocked ? null : onPlay,
           child: SizedBox(
             width: 76,
             height: 76,
             child: Icon(
-              downloadWhenBlocked
-                  ? Icons.download_rounded
-                  : Icons.play_arrow_rounded,
+              Icons.play_arrow_rounded,
               size: 38,
               color: blocked ? AppColors.gilt : AppColors.stageInk,
             ),

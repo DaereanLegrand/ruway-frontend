@@ -38,10 +38,18 @@ class _DiagnosticsScreenState extends ConsumerState<DiagnosticsScreen> {
     );
     buffer.writeln();
     final manifest = await ref.read(modelManifestProvider.future);
-    final downloader = ref.read(modelDownloaderProvider);
+    final store = ref.read(modelPackStoreProvider);
     for (final pack in manifest.packs) {
-      buffer.writeln(describePack(pack));
-      final dir = await downloader.packDirectory(pack.id);
+      buffer.writeln('${pack.title} (${pack.id})');
+      buffer.writeln('  motor: ${pack.engine} · proveedor: ${pack.provider}');
+      buffer.writeln(
+        '  ${pack.params} · ${formatBytes(pack.bytes)} · ${pack.license}',
+      );
+      buffer.writeln(
+        '  ${pack.voices.length} voces · ${pack.sampleRate} Hz · '
+        '${pack.numThreads} hilos · ${pack.numSteps} pasos',
+      );
+      final dir = await store.packDirectory(pack.id);
       buffer.writeln('  carpeta: ${dir.path}');
       var present = 0;
       for (final file in pack.files) {

@@ -1,140 +1,155 @@
 {
-  "schema": 1,
-  "updated": "2026-11-24",
+  "schema": 2,
+  "updated": "2026-12-07",
   "packs": [
     {
-      "id": "supertonic3-es",
+      "id": "pocket-es",
       "kind": "tts",
-      "title": "Supertonic 3",
-      "subtitle": "Voz natural en español, 10 timbres",
-      "params": "≈99 M",
+      "title": "Pocket TTS",
+      "subtitle": "Voz natural en español, 8 timbres y clonación",
+      "params": "≈6 M",
       "languages": [
-        "es",
-        "en"
+        "es"
       ],
-      "license": "OpenRAIL-M",
-      "bytes": 145295768,
-      "engine": "supertonic",
+      "license": "CC-BY-4.0",
+      "bytes": 440943253,
+      "engine": "pocket",
+      "provider": "cpu",
+      "bundled": true,
+      "assetDir": "assets/models/pocket-es",
       "numThreads": 2,
-      "numSteps": 8,
+      "numSteps": 1,
+      "sampleRate": 24000,
+      "pocket": {
+        "lmFlow": "lm_flow.onnx",
+        "lmMain": "lm_main.onnx",
+        "encoder": "encoder.onnx",
+        "decoder": "decoder.onnx",
+        "textConditioner": "text_conditioner.onnx",
+        "vocabJson": "vocab.json",
+        "tokenScoresJson": "token_scores.json"
+      },
       "voices": [
         {
-          "id": "F1",
-          "sid": 0,
+          "id": "alba",
           "label": "Alba",
           "gender": "f",
-          "hint": "cálida"
+          "hint": "cálida",
+          "ref": "voices/alba.wav"
         },
         {
-          "id": "F2",
-          "sid": 1,
-          "label": "Coral",
+          "id": "azelma",
+          "label": "Azelma",
           "gender": "f",
-          "hint": "clara"
+          "hint": "clara",
+          "ref": "voices/azelma.wav"
         },
         {
-          "id": "F3",
-          "sid": 2,
-          "label": "Luz",
+          "id": "cosette",
+          "label": "Cosette",
           "gender": "f",
-          "hint": "dulce"
+          "hint": "dulce",
+          "ref": "voices/cosette.wav"
         },
         {
-          "id": "F4",
-          "sid": 3,
-          "label": "Vera",
+          "id": "eponine",
+          "label": "Eponine",
           "gender": "f",
-          "hint": "grave"
+          "hint": "joven",
+          "ref": "voices/eponine.wav"
         },
         {
-          "id": "F5",
-          "sid": 4,
-          "label": "Iris",
+          "id": "fantine",
+          "label": "Fantine",
           "gender": "f",
-          "hint": "teatral"
+          "hint": "seria",
+          "ref": "voices/fantine.wav"
         },
         {
-          "id": "M1",
-          "sid": 5,
-          "label": "Bruno",
+          "id": "javert",
+          "label": "Javert",
           "gender": "m",
-          "hint": "serena"
+          "hint": "grave",
+          "ref": "voices/javert.wav"
         },
         {
-          "id": "M2",
-          "sid": 6,
-          "label": "Telmo",
+          "id": "jean",
+          "label": "Jean",
           "gender": "m",
-          "hint": "joven"
+          "hint": "serena",
+          "ref": "voices/jean.wav"
         },
         {
-          "id": "M3",
-          "sid": 7,
-          "label": "Mateo",
+          "id": "marius",
+          "label": "Marius",
           "gender": "m",
-          "hint": "profunda"
-        },
-        {
-          "id": "M4",
-          "sid": 8,
-          "label": "Néstor",
-          "gender": "m",
-          "hint": "narrativa"
-        },
-        {
-          "id": "M5",
-          "sid": 9,
-          "label": "Ruy",
-          "gender": "m",
-          "hint": "cómica"
+          "hint": "joven",
+          "ref": "voices/marius.wav"
         }
       ],
       "files": [
         {
-          "name": "duration_predictor.int8.onnx",
-          "bytes": 3700147,
-          "sha256": "c3eb91414d5ff8a7a239b7fe9e34e7e2bf8a8140d8375ffb14718b1c639325db",
-          "url": "https://huggingface.co/csukuangfj2/sherpa-onnx-supertonic-3-tts-int8-2026-05-11/resolve/main/duration_predictor.int8.onnx"
+          "name": "lm_flow.onnx",
+          "bytes": 39097095
         },
         {
-          "name": "text_encoder.int8.onnx",
-          "bytes": 36416150,
-          "sha256": "c7befd5ea8c3119769e8a6c1486c4edc6a3bc8365c67621c881bbb774b9902ff",
-          "url": "https://huggingface.co/csukuangfj2/sherpa-onnx-supertonic-3-tts-int8-2026-05-11/resolve/main/text_encoder.int8.onnx"
+          "name": "lm_main.onnx",
+          "bytes": 302742149
         },
         {
-          "name": "vector_estimator.int8.onnx",
-          "bytes": 78400833,
-          "sha256": "20cd86fa5c6effedfda0e7cffe5b0569ca401c440a0c3a1d72bf39286c0db3fd",
-          "url": "https://huggingface.co/csukuangfj2/sherpa-onnx-supertonic-3-tts-int8-2026-05-11/resolve/main/vector_estimator.int8.onnx"
+          "name": "encoder.onnx",
+          "bytes": 39772536
         },
         {
-          "name": "vocoder.int8.onnx",
-          "bytes": 25991073,
-          "sha256": "e923d60f53f95eb1ce235f1dc33ec56d9c057823c96fa6f8acf98f32b0da6152",
-          "url": "https://huggingface.co/csukuangfj2/sherpa-onnx-supertonic-3-tts-int8-2026-05-11/resolve/main/vocoder.int8.onnx"
+          "name": "decoder.onnx",
+          "bytes": 41471926
         },
         {
-          "name": "tts.json",
-          "bytes": 8253,
-          "sha256": "42078d3aef1cd43ab43021f3c54f47d2d75ceb4e75f627f118890128b06a0d09",
-          "url": "https://huggingface.co/csukuangfj2/sherpa-onnx-supertonic-3-tts-int8-2026-05-11/resolve/main/tts.json"
+          "name": "text_conditioner.onnx",
+          "bytes": 16388344
         },
         {
-          "name": "unicode_indexer.bin",
-          "bytes": 262144,
-          "sha256": "8402ca48e5189a8950138580b0fff64db6f072f24ac07cd54ba8b2fbb9883b30",
-          "url": "https://huggingface.co/csukuangfj2/sherpa-onnx-supertonic-3-tts-int8-2026-05-11/resolve/main/unicode_indexer.bin"
+          "name": "vocab.json",
+          "bytes": 70961
         },
         {
-          "name": "voice.bin",
-          "bytes": 517168,
-          "sha256": "67d5209b0ee8ce6c74105ffbe12fe6a7628aea3b4ba2fcb308a4a67938a93ce8",
-          "url": "https://huggingface.co/csukuangfj2/sherpa-onnx-supertonic-3-tts-int8-2026-05-11/resolve/main/voice.bin"
+          "name": "token_scores.json",
+          "bytes": 125010
+        },
+        {
+          "name": "voices/alba.wav",
+          "bytes": 149804
+        },
+        {
+          "name": "voices/azelma.wav",
+          "bytes": 149804
+        },
+        {
+          "name": "voices/cosette.wav",
+          "bytes": 161324
+        },
+        {
+          "name": "voices/eponine.wav",
+          "bytes": 161324
+        },
+        {
+          "name": "voices/fantine.wav",
+          "bytes": 142124
+        },
+        {
+          "name": "voices/javert.wav",
+          "bytes": 192044
+        },
+        {
+          "name": "voices/jean.wav",
+          "bytes": 188204
+        },
+        {
+          "name": "voices/marius.wav",
+          "bytes": 130604
         }
       ],
-      "required": true,
-      "sampleRate": 24000
+      "required": true
     }
   ]
 }

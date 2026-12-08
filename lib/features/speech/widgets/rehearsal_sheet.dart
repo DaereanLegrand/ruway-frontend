@@ -108,8 +108,7 @@ class _RehearsalSheetState extends State<_RehearsalSheet> {
                       child: ChoiceChip(
                         label: Text(cast[i].name),
                         selected: _roleId == cast[i].id,
-                        selectedColor: AppColors
-                            .castPastels[i % AppColors.castPastels.length],
+                        selectedColor: AppColors.castSwatchFor(i).outline,
                         labelStyle: TextStyle(
                           fontFamily: AppTypography.inter,
                           fontSize: 13,

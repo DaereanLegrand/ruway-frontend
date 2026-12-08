@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:path_provider/path_provider.dart';
 import 'wav_writer.dart';
+import 'tts_engine.dart';
 
 import '../../core/debug/log.dart';
 import '../library/widgets/voice_profiles.dart';
@@ -12,7 +13,6 @@ import '../models/model_manifest.dart';
 import '../script/domain/rehearsal_settings.dart';
 import '../script/domain/script_model.dart';
 import 'cue_model.dart';
-import 'tts_engine.dart';
 
 /// Writes rendered samples to a file. Injected so the playback loop can be
 /// tested without the native sherpa bindings (and so a future engine could
@@ -123,12 +123,13 @@ class PlaybackController extends ChangeNotifier {
     required this.settings,
     required this.myRoleId,
     required this.pack,
+    required List<VoiceOption> voices,
     required this.tts,
     required this.player,
     this.writer = const SherpaLineWriter(),
     String? startCueId,
   }) : script = play,
-       _voices = assignVoices(play, pack) {
+       _voices = assignVoices(play, voices) {
     if (startCueId != null) {
       final at = cues.indexWhere((c) => cueIdOf(c) == startCueId);
       if (at >= 0) _index = at;
@@ -137,10 +138,15 @@ class PlaybackController extends ChangeNotifier {
 
   final Play script;
   final ModelPack pack;
-  final SupertonicTts tts;
+  final TtsEngine tts;
   final LinePlayer player;
   final LineWriter writer;
   final Map<String, VoiceAssignment> _voices;
+
+  /// Resolved engine voices (reference audio or sid), one per voice id, built
+  /// once from the pack so a line never re-reads a reference clip.
+  final Map<String, TtsVoice> _resolved = {};
+  Future<void>? _resolving;
 
   /// Cues in order: lines and directions.
   late final List<ScriptCue> cues = flattenPlay(script);
@@ -208,7 +214,15 @@ class PlaybackController extends ChangeNotifier {
   String? get error => _error;
   bool get synthesizing => _synthBusy;
 
+  /// The cue under the playhead. Valid only while not [atEnd]; callers that can
+  /// run past the last line (e.g. the screen's listener, which fires on every
+  /// notify including the final one) must use [currentOrNull].
   ScriptCue get current => cues[_index];
+
+  /// The cue under the playhead, or null once the run has reached the end.
+  ScriptCue? get currentOrNull =>
+      _index >= 0 && _index < cues.length ? cues[_index] : null;
+
   bool get atEnd => _index >= cues.length;
 
   /// Whether [cue] is a line the actor must deliver themselves.
@@ -352,8 +366,8 @@ class PlaybackController extends ChangeNotifier {
       final id = name.substring(0, name.length - 4);
       if (_cache.containsKey(id)) continue;
       final length = await entry.length();
-      // 44-byte WAV header, 16-bit PCM mono at 24 kHz.
-      final millis = ((length - 44) ~/ 2 / 24000 * 1000).round();
+      // 44-byte WAV header, 16-bit PCM mono at the pack's sample rate.
+      final millis = ((length - 44) ~/ 2 / pack.sampleRate * 1000).round();
       if (millis <= 0) continue;
       _cache[id] = LineAudio(
         file: entry,
@@ -681,27 +695,55 @@ class PlaybackController extends ChangeNotifier {
     }
   }
 
+  /// Builds the engine [TtsVoice] for every assignment once (idempotent).
+  ///
+  /// Pocket voices are reference clips on disk, so this reads and decodes each
+  /// cast voice a single time before the first line is rendered.
+  Future<void> _resolveVoices() async {
+    if (_resolving != null) return _resolving;
+    _resolving = () async {
+      for (final entry in _voices.entries) {
+        if (_resolved.containsKey(entry.value.voiceId)) continue;
+        _resolved[entry.value.voiceId] = await TtsVoice.resolve(
+          pack,
+          entry.value.option,
+        );
+      }
+      if (!_resolved.containsKey(TtsVoice.none.id)) {
+        _resolved[TtsVoice.none.id] = TtsVoice.none;
+      }
+    }();
+    return _resolving;
+  }
+
+  /// The resolved engine voice for a speaker, defaulting to the narrator.
+  TtsVoice _voiceFor(String? speakerId) {
+    final assignment = _voices[speakerId] ?? _voices['narrator'];
+    final id = assignment?.voiceId ?? TtsVoice.none.id;
+    return _resolved[id] ?? TtsVoice.none;
+  }
+
   Future<RenderedSpeech?> _render(ScriptCue cue) async {
     final block = cue.block;
     if (block is ScriptHeader) return null;
+    await _resolveVoices();
     if (block is ScriptLine) {
-      final voice = _voices[block.speakerId] ?? _voices['narrator'];
+      final assignment = _voices[block.speakerId] ?? _voices['narrator'];
       return tts.speak(
         text: applyExpressionTags(block.text, block.expression),
-        sid: voice?.sid ?? 0,
+        voice: _voiceFor(block.speakerId),
         // Message override -> cog override -> script speed, then the
         // character's own tilt.
-        speed: (speedFor(cue) * (voice?.speed ?? 1.0)).clamp(0.6, 1.6),
+        speed: (speedFor(cue) * (assignment?.speed ?? 1.0)).clamp(0.6, 1.6),
         language: 'es',
         numSteps: pack.numSteps,
       );
     }
     if (block is StageDirection) {
       if (!settings.showDirections) return null;
-      final voice = _voices['narrator'];
       return tts.speak(
         text: block.text,
-        sid: voice?.sid ?? 0,
+        voice: _voiceFor('narrator'),
         speed: (speedFor(cue) * 0.98).clamp(0.6, 1.6),
         language: 'es',
         numSteps: pack.numSteps,

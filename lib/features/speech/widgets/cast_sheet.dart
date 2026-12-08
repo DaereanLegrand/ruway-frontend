@@ -7,10 +7,12 @@ import '../../../core/design_tokens/app_sizes.dart';
 import '../../../core/design_tokens/app_typography.dart';
 import '../../../shared/widgets/app_spinner.dart';
 import '../../models/model_manifest.dart';
-import '../../models/providers/models_provider.dart';
 import '../../script/domain/script_model.dart';
 import '../../script/providers/library_provider.dart';
+import '../domain/custom_voice.dart';
+import '../providers/voice_providers.dart';
 import '../voice_previewer.dart';
+import 'create_voice_sheet.dart';
 
 /// The play's cast, as one list and one list only.
 ///
@@ -42,20 +44,14 @@ class _CastSheetState extends ConsumerState<_CastSheet> {
   @override
   Widget build(BuildContext context) {
     final play = ref.watch(playProvider(widget.playId)).value;
-    final manifest = ref.watch(modelManifestProvider).value;
-    final installed =
-        ref.watch(installedPacksProvider).value ?? const <String>{};
-    final pack = manifest?.byKind(ModelKind.tts);
-    final voicesReady = pack != null && installed.contains(pack.id);
-    final voices = pack?.voices ?? const <VoiceOption>[];
+    final voices = ref.watch(voiceLibraryProvider);
+    final custom = ref.watch(customVoicesProvider).value ?? const <CustomVoice>[];
 
     // Warm the samples in the background isolate the first time the sheet is
     // opened, so the first play tap does not have to render synchronously.
-    if (voicesReady) {
-      ref.read(voicePreviewerProvider.future).then((p) {
-        p?.warm();
-      });
-    }
+    ref.read(voicePreviewerProvider.future).then((p) {
+      p?.warm();
+    });
 
     return DraggableScrollableSheet(
       expand: false,
@@ -88,16 +84,6 @@ class _CastSheetState extends ConsumerState<_CastSheet> {
                 padding: EdgeInsets.symmetric(vertical: 40),
                 child: AppLoading(),
               )
-            else if (!voicesReady)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 16),
-                child: Text(
-                  'Descarga las voces para elegir quién suena como quién.',
-                  style: AppTypography.bodyMedium.copyWith(
-                    color: AppColors.warning,
-                  ),
-                ),
-              )
             else ...[
               // "Tu personaje": the role the actor reads. Tapping a character's
               // radio in the list sets it.
@@ -115,6 +101,11 @@ class _CastSheetState extends ConsumerState<_CastSheet> {
                       ? AppColors.muted
                       : AppColors.gilt,
                 ),
+              ),
+              const SizedBox(height: 8),
+              _CreateVoiceTile(
+                count: custom.length,
+                onTap: tlog('cast.createVoice', () => _openCreateVoice(context)),
               ),
               const SizedBox(height: 12),
               for (var i = 0; i < play.speakingCast.length; i++)
@@ -180,6 +171,66 @@ class _CastSheetState extends ConsumerState<_CastSheet> {
         .save(play.copyWith(cast: updatedCast));
     dlog('cast.assign', '${character.id} → ${voice.id} saved');
   }
+
+  Future<void> _openCreateVoice(BuildContext context) async {
+    final created = await showCreateVoiceSheet(context: context);
+    if (created != null && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Voz «${created.name}» creada.')),
+      );
+    }
+  }
+}
+
+/// The entry at the top of the Personajes list: clone a new voice.
+class _CreateVoiceTile extends StatelessWidget {
+  const _CreateVoiceTile({required this.count, required this.onTap});
+
+  final int count;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(AppRadius.card),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(AppRadius.card),
+          border: Border.all(color: AppColors.gilt.withValues(alpha: 0.5)),
+        ),
+        child: Row(
+          children: [
+            const Icon(Icons.record_voice_over_rounded, color: AppColors.gilt),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Crear una voz',
+                    style: AppTypography.labelLarge.copyWith(
+                      color: AppColors.parchment,
+                    ),
+                  ),
+                  Text(
+                    count == 0
+                        ? 'Graba o importa un clip y dale un nombre.'
+                        : '$count voz(ces) tuya(s) · graba o importa otra.',
+                    style: AppTypography.bodySmall.copyWith(
+                      color: AppColors.muted,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Icon(Icons.chevron_right_rounded, color: AppColors.muted),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class _CharacterTile extends ConsumerWidget {
@@ -209,7 +260,7 @@ class _CharacterTile extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final color = AppColors.castPastels[index % AppColors.castPastels.length];
+    final color = AppColors.castSwatchFor(index).outline;
     final current = voices.where((v) => v.id == character.voiceId).firstOrNull;
 
     return Padding(
@@ -392,8 +443,8 @@ class _VoiceRow extends ConsumerWidget {
   }
 
   Widget _row(BuildContext context, VoicePreviewer? previewer) {
-    final playing = previewer?.playingSid == voice.sid;
-    final preparing = previewer?.preparingSid == voice.sid && !playing;
+    final playing = previewer?.playingVoiceId == voice.id;
+    final preparing = previewer?.preparingVoiceId == voice.id && !playing;
 
     return InkWell(
       borderRadius: BorderRadius.circular(AppRadius.sm),
@@ -424,7 +475,7 @@ class _VoiceRow extends ConsumerWidget {
                           if (playing) {
                             await previewer.stop();
                           } else {
-                            await previewer.play(voice.sid);
+                            await previewer.play(voice);
                           }
                         },
                       ),

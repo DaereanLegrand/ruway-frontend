@@ -136,42 +136,32 @@ abstract final class AppColors {
   /// Alpha of the white progress wash on my own bubble.
   static const double ownBubblePlayedTint = 0.18;
 
-  /// The cast assignment order. Deterministic: cast member *n* gets
-  /// `castPastels[n % 8]`, so the same script always casts the same way.
-  static const List<Color> castPastels = [
-    pastelRose,
-    pastelViolet,
-    pastelCyan,
-    pastelGold,
-    pastelMint,
-    pastelPeach,
-    pastelSky,
-    pastelCoral,
+  /// The cast palette. Deterministic: cast member *n* gets `castPalette[n %
+  /// length]`, so the same script always casts the same way.
+  ///
+  /// Each entry is a [CastSwatch] — the three colours a character's bubble
+  /// needs, kept together so they can never drift out of step the way three
+  /// parallel `List<Color>` could (that mismatch once threw a `RangeError` and
+  /// painted a grey `ErrorWidget` over a bubble for casts larger than 8).
+  static const List<CastSwatch> castPalette = [
+    CastSwatch(pastelRose, darkCastRose, playedCastRose),
+    CastSwatch(pastelViolet, darkCastViolet, playedCastViolet),
+    CastSwatch(pastelCyan, darkCastCyan, playedCastCyan),
+    CastSwatch(pastelGold, darkCastGold, playedCastGold),
+    CastSwatch(pastelMint, darkCastMint, playedCastMint),
+    CastSwatch(pastelPeach, darkCastPeach, playedCastPeach),
+    CastSwatch(pastelSky, darkCastSky, playedCastSky),
+    CastSwatch(pastelCoral, darkCastCoral, playedCastCoral),
   ];
 
-  /// Same order as [castPastels]: the dark fill before that line plays.
-  static const List<Color> castBubbleUnplayed = [
-    darkCastRose,
-    darkCastViolet,
-    darkCastCyan,
-    darkCastGold,
-    darkCastMint,
-    darkCastPeach,
-    darkCastSky,
-    darkCastCoral,
-  ];
-
-  /// Same order as [castPastels]: the dark fill once that line has played.
-  static const List<Color> castBubblePlayed = [
-    playedCastRose,
-    playedCastViolet,
-    playedCastCyan,
-    playedCastGold,
-    playedCastMint,
-    playedCastPeach,
-    playedCastSky,
-    playedCastCoral,
-  ];
+  /// The swatch for a character at [index] (its position in the speaking cast).
+  ///
+  /// Wraps with a modulo so any cast size — however many speaking characters,
+  /// far past the palette length — resolves to a real swatch instead of an
+  /// out-of-range index. Negative or missing ids map to the first swatch. This
+  /// is the ONLY way the UI should reach the cast colours; it cannot overflow.
+  static CastSwatch castSwatchFor(int index) =>
+      castPalette[index < 0 ? 0 : index % castPalette.length];
 
   /// Success (downloaded, line matched). 12.9:1 — AAA.
   static const Color success = Color(0xFF7BE3A1);
@@ -203,4 +193,24 @@ abstract final class AppColors {
     if (channel <= 0.03928) return channel / 12.92;
     return math.pow((channel + 0.055) / 1.055, 2.4).toDouble();
   }
+}
+
+/// One cast member's palette: the pastel outline, the dark unplayed bubble
+/// fill, and the dark played bubble fill, kept together as a single value.
+///
+/// Grouping them defeats the class of bug where three parallel lists drift and
+/// an index lands out of range. Reach these only through
+/// [AppColors.castSwatchFor], which wraps the index safely.
+@immutable
+class CastSwatch {
+  const CastSwatch(this.outline, this.unplayed, this.played);
+
+  /// Border and character-name colour (the pastel).
+  final Color outline;
+
+  /// Bubble fill before the line sounds.
+  final Color unplayed;
+
+  /// Bubble fill the progress sweep has reached.
+  final Color played;
 }

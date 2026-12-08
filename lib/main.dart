@@ -8,7 +8,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'core/debug/log.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
-import 'features/models/providers/models_provider.dart';
 
 void main() {
   final t = dtimer('app.startup');
@@ -45,56 +44,7 @@ class RuwayApp extends ConsumerWidget {
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
       ],
-      builder: (context, child) {
-        return Stack(
-          children: [
-            ?child,
-            const _DownloadNotifier(),
-          ],
-        );
-      },
+      builder: (context, child) => child ?? const SizedBox.shrink(),
     );
-  }
-}
-
-/// Turns a finished download run into a single snackbar, then clears the state.
-class _DownloadNotifier extends ConsumerStatefulWidget {
-  const _DownloadNotifier();
-
-  @override
-  ConsumerState<_DownloadNotifier> createState() => _DownloadNotifierState();
-}
-
-class _DownloadNotifierState extends ConsumerState<_DownloadNotifier> {
-  DownloadPhase? _lastPhase;
-
-  @override
-  Widget build(BuildContext context) {
-    ref.listen(downloadControllerProvider, (previous, next) {
-      if (_lastPhase == next.phase) return;
-      _lastPhase = next.phase;
-      final messenger = ScaffoldMessenger.maybeOf(context);
-      if (messenger == null) return;
-      switch (next.phase) {
-        case DownloadPhase.done:
-          // The home screen owns the "Voces listas" banner and acknowledges the
-          // run there, so nothing is shown globally for a success.
-          break;
-        case DownloadPhase.failed:
-          messenger.showSnackBar(
-            SnackBar(
-              content: Text(
-                next.error ?? 'La descarga falló. Inténtalo de nuevo.',
-              ),
-            ),
-          );
-        case DownloadPhase.cancelled:
-          ref.read(downloadControllerProvider.notifier).acknowledge();
-        case DownloadPhase.idle:
-        case DownloadPhase.running:
-          break;
-      }
-    });
-    return const SizedBox.shrink();
   }
 }

@@ -4,37 +4,40 @@ import 'dart:io';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:ruway/features/models/model_manifest.dart';
 import 'package:ruway/tools/bench/tts_bench.dart';
 
-/// On-device benchmark. Needs the model files on the host; run with:
+/// On-device benchmark of the bundled voice pack.
 ///
 /// ```
-/// flutter test integration_test/tts_bench_test.dart -d <device> \
-///   --dart-define=BENCH_DIR=$HOME/Downloads/ruway-models
+/// flutter test integration_test/tts_bench_test.dart -d <device>
 /// ```
 ///
-/// Prints one markdown table per pack to the test log. This is the data the
-/// model decision is based on — no claims without a number.
+/// The pocket-es pack ships in the app assets, so this materializes it into the
+/// app support dir and benchmarks it there. Prints one markdown table to the
+/// test log. (`BENCH_DIR`, when set, overrides the pack directory.)
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets('benchmark the voice engine', (tester) async {
-    const benchDir = String.fromEnvironment('BENCH_DIR');
-    if (benchDir.isEmpty) {
-      // ignore: avoid_print
-      print('SKIP: pass --dart-define=BENCH_DIR=<dir with model folders>');
-      return;
-    }
-
     final manifest = ModelManifest.fromJson(
       jsonDecode(await rootBundle.loadString('assets/models/manifest.json'))
           as Map<String, Object?>,
     );
     final ttsPack = manifest.byKind(ModelKind.tts)!;
 
-    final ttsDir = Directory('$benchDir/supertonic3');
-    expect(ttsDir.existsSync(), isTrue);
+    // Materialize the bundled pack (assets → real files) into a temp dir.
+    final root = await getApplicationSupportDirectory();
+    final ttsDir = Directory('${root.path}/bench/${ttsPack.id}');
+    if (!ttsDir.existsSync()) ttsDir.createSync(recursive: true);
+    for (final file in ttsPack.files) {
+      final target = File('${ttsDir.path}/${file.name}');
+      if (target.existsSync() && target.lengthSync() == file.bytes) continue;
+      final data = await rootBundle.load('${ttsPack.assetDir}/${file.name}');
+      target.parent.createSync(recursive: true);
+      target.writeAsBytesSync(data.buffer.asUint8List(), flush: true);
+    }
 
     final out = StringBuffer()
       ..writeln()

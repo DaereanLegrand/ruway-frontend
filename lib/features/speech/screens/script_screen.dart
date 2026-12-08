@@ -20,6 +20,7 @@ import '../../script/domain/script_model.dart';
 import '../../script/providers/library_provider.dart';
 import '../cue_model.dart';
 import '../playback_controller.dart';
+import '../providers/voice_providers.dart';
 import '../tts_engine.dart';
 import '../widgets/rehearsal_sheet.dart';
 
@@ -42,7 +43,7 @@ class ScriptScreen extends ConsumerStatefulWidget {
 
 class _ScriptScreenState extends ConsumerState<ScriptScreen> {
   PlaybackController? _controller;
-  SupertonicTts? _tts;
+  TtsEngine? _tts;
 
   /// Resolved once while the widget is mounted, so [dispose] can persist the
   /// session without touching `ref` after unmount.
@@ -92,7 +93,7 @@ class _ScriptScreenState extends ConsumerState<ScriptScreen> {
       }
 
       dlog('script.bootstrap', 'loading TTS engine in worker isolate');
-      final tts = await WorkerSupertonicTts.load(pack);
+      final tts = await WorkerTtsEngine.load(pack);
       t('TTS engine loaded (worker)');
       if (!mounted) {
         await tts.dispose();
@@ -104,6 +105,7 @@ class _ScriptScreenState extends ConsumerState<ScriptScreen> {
         settings: _settings,
         myRoleId: _myRoleId,
         pack: pack,
+        voices: ref.read(voiceLibraryProvider),
         tts: tts,
         player: JustAudioLinePlayer(),
         startCueId: widget.startCueId ?? play.lastCueId,
@@ -159,7 +161,10 @@ class _ScriptScreenState extends ConsumerState<ScriptScreen> {
 
   void _onPlayback() {
     if (!mounted) return;
-    final cue = _controller?.current;
+    // currentOrNull: the listener also fires for the final notify, when the run
+    // is past the last line and `current` would index out of range (which threw
+    // a RangeError and painted Flutter's grey ErrorWidget).
+    final cue = _controller?.currentOrNull;
     final id = cue == null ? null : cueIdOf(cue);
     if (id != _litCueId) {
       _litCueId = id;
@@ -684,21 +689,19 @@ class _ChatBubble extends StatelessWidget {
       return const SizedBox.shrink();
     }
 
-    final castIndex = _isDirection ? 0 : _colorIndex(cue.speakerId, play);
-    final castColor = _isDirection
-        ? AppColors.parchmentMuted
-        : AppColors.castPastels[castIndex];
+    final swatch = AppColors.castSwatchFor(
+      _isDirection ? 0 : _colorIndex(cue.speakerId, play),
+    );
+    final castColor = _isDirection ? AppColors.parchmentMuted : swatch.outline;
 
     // My own bubble is inverted: there is no cast colour on it. White outline,
     // white name, transparent background, white progress wash. Everyone else
     // keeps their character: a dark fill and that character's pastel outline.
     final color = isMe ? AppColors.ownBubbleInk : castColor;
-    final unplayedFill = isMe
-        ? Colors.transparent
-        : AppColors.castBubbleUnplayed[castIndex];
+    final unplayedFill = isMe ? Colors.transparent : swatch.unplayed;
     final playedFill = isMe
         ? AppColors.ownBubbleInk.withValues(alpha: AppColors.ownBubblePlayedTint)
-        : AppColors.castBubblePlayed[castIndex];
+        : swatch.played;
 
     final name = _isDirection
         ? null
@@ -991,10 +994,12 @@ class _ChatBubble extends StatelessWidget {
 
   static const double _chatGutter = 44;
 
+  /// A character's position in the speaking cast; -1 (unknown speaker) folds
+  /// into the first swatch. Bounds are enforced by [AppColors.castSwatchFor],
+  /// which wraps, so this can safely return the raw position for any cast size.
   static int _colorIndex(String? speakerId, Play play) {
     if (speakerId == null) return 0;
-    final idx = play.speakingCast.indexWhere((c) => c.id == speakerId);
-    return idx < 0 ? 0 : idx;
+    return play.speakingCast.indexWhere((c) => c.id == speakerId);
   }
 }
 
@@ -1016,8 +1021,8 @@ String _promptCue(String text, {int words = 4}) {
 /// It replaces the per-line play symbol entirely. Another character's bubble is
 /// a dark fill before it plays and a stronger dark fill once it has; my own
 /// bubble is inverted — transparent, with a white sweep — so it reads as "me"
-/// without borrowing a cast colour. The two fills are tokens
-/// (`AppColors.castBubbleUnplayed` / `castBubblePlayed`), never computed here.
+/// without borrowing a cast colour. The two fills come from the character's
+/// [AppColors.castSwatchFor] swatch (`unplayed` / `played`), never computed here.
 class _FillWash extends StatelessWidget {
   const _FillWash({
     required this.fill,

@@ -2,6 +2,7 @@ abstract final class RoutePaths {
   static const library = '/';
   static const settings = '/settings';
   static const diagnostics = '/settings/diagnostics';
+  static const licenses = '/settings/licenses';
 
   /// Settings, remembering the route to return to when its back arrow is used.
   static String settingsFrom(String from) =>

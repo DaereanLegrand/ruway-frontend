@@ -1,27 +1,47 @@
 import 'dart:async';
 import 'dart:isolate';
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:sherpa_onnx/sherpa_onnx.dart' as sherpa;
 
 import '../../core/debug/log.dart';
+import '../models/model_manifest.dart';
+import 'wav_writer.dart';
 
 // ── Background TTS worker ───────────────────────────────────────────────────
 //
-// All native speech work (loading the ~145 MB engine and every synthesis call)
-// runs in ONE long-lived isolate, never on the UI isolate. The engine is not
-// re-entrant, so the worker serves jobs strictly one at a time. The UI isolate
-// only sends a request and awaits the reply; it stays free to render (spinners
-// animate, scrolling is smooth) while a line is generated.
+// All native speech work (loading the engine and every synthesis call) runs in
+// ONE long-lived isolate, never on the UI isolate. The engine is not re-entrant,
+// so the worker serves jobs strictly one at a time. The UI isolate only sends a
+// request and awaits the reply; it stays free to render (spinners animate,
+// scrolling is smooth) while a line is generated.
 //
 // A failure (bad model dir, native throw) completes the matching request with
 // an error and leaves the worker alive for the next job.
 
 /// Host → worker: initialise the engine from an installed pack directory.
 class _InitJob {
-  const _InitJob({required this.packDir, required this.numThreads});
+  const _InitJob({
+    required this.packDir,
+    required this.engine,
+    required this.provider,
+    required this.numThreads,
+    this.pocket,
+  });
+
   final String packDir;
+
+  /// Engine key ("pocket", "supertonic"). Selects the config branch.
+  final String engine;
+
+  /// Requested execution provider ("cpu", "coreml", "nnapi").
+  final String provider;
+
   final int numThreads;
+
+  /// Pocket file names, present when [engine] is "pocket".
+  final PocketModelFiles? pocket;
 }
 
 /// Host → worker: synthesise one line.
@@ -29,17 +49,26 @@ class _RenderJob {
   const _RenderJob({
     required this.id,
     required this.text,
-    required this.sid,
     required this.speed,
     required this.numSteps,
     required this.language,
+    this.referenceAudio,
+    this.referenceSampleRate = 0,
+    this.sid = 0,
   });
+
   final int id;
   final String text;
-  final int sid;
   final double speed;
   final int numSteps;
   final String language;
+
+  /// Voice reference for a cloning engine (pocket). Normalized to [-1, 1].
+  final Float32List? referenceAudio;
+  final int referenceSampleRate;
+
+  /// Speaker id for index-based engines. Unused by pocket.
+  final int sid;
 }
 
 /// Worker → host: the command port to send jobs on (sent once at startup).
@@ -50,8 +79,11 @@ class _Ready {
 
 /// Worker → host: result of [_InitJob].
 class _InitReply {
-  const _InitReply({required this.error});
+  const _InitReply({required this.error, this.provider});
   final String? error;
+
+  /// The provider actually loaded (e.g. fell back from coreml to cpu).
+  final String? provider;
 }
 
 /// Worker → host: result of [_RenderJob] — samples or an error string.
@@ -68,6 +100,43 @@ class _RenderReply {
   final String? error;
 }
 
+/// Builds a sherpa config for [job], selecting the engine family.
+sherpa.OfflineTtsConfig _configFor(_InitJob job, String provider) {
+  final dir = job.packDir;
+  final model = switch (job.engine) {
+    'pocket' => sherpa.OfflineTtsModelConfig(
+      pocket: sherpa.OfflineTtsPocketModelConfig(
+        lmFlow: '$dir/${job.pocket!.lmFlow}',
+        lmMain: '$dir/${job.pocket!.lmMain}',
+        encoder: '$dir/${job.pocket!.encoder}',
+        decoder: '$dir/${job.pocket!.decoder}',
+        textConditioner: '$dir/${job.pocket!.textConditioner}',
+        vocabJson: '$dir/${job.pocket!.vocabJson}',
+        tokenScoresJson: '$dir/${job.pocket!.tokenScoresJson}',
+      ),
+      numThreads: job.numThreads,
+      debug: false,
+      provider: provider,
+    ),
+    'supertonic' => sherpa.OfflineTtsModelConfig(
+      supertonic: sherpa.OfflineTtsSupertonicModelConfig(
+        durationPredictor: '$dir/duration_predictor.int8.onnx',
+        textEncoder: '$dir/text_encoder.int8.onnx',
+        vectorEstimator: '$dir/vector_estimator.int8.onnx',
+        vocoder: '$dir/vocoder.int8.onnx',
+        ttsJson: '$dir/tts.json',
+        unicodeIndexer: '$dir/unicode_indexer.bin',
+        voiceStyle: '$dir/voice.bin',
+      ),
+      numThreads: job.numThreads,
+      debug: false,
+      provider: provider,
+    ),
+    final other => throw StateError('Motor de voz desconocido: $other'),
+  };
+  return sherpa.OfflineTtsConfig(model: model, maxNumSentences: 2);
+}
+
 /// The isolate entry point.
 Future<void> _ttsWorkerMain(
   ({SendPort ready, SendPort replies}) ports,
@@ -78,39 +147,37 @@ Future<void> _ttsWorkerMain(
   ports.ready.send(_Ready(inbox.sendPort));
 
   sherpa.OfflineTts? engine;
-  String? loadedDir;
+  String? loadedKey;
+
+  // A device execution provider (CoreML/NNAPI) can refuse an operator at load
+  // time; loading is cheap enough to retry once on CPU rather than leave the
+  // app with no voice. `loadedProvider` is reported back so the log is honest.
+  (sherpa.OfflineTts, String) loadEngine(_InitJob job) {
+    final requested = job.provider;
+    try {
+      return (sherpa.OfflineTts(_configFor(job, requested)), requested);
+    } on Object catch (error) {
+      if (requested == 'cpu') rethrow;
+      dlog('tts.worker', 'provider $requested failed ($error); falling back to cpu');
+      return (sherpa.OfflineTts(_configFor(job, 'cpu')), 'cpu');
+    }
+  }
 
   Future<void> handleInit(_InitJob job) async {
     try {
-      if (engine != null && loadedDir == job.packDir) {
+      final key = '${job.packDir}|${job.engine}|${job.provider}|${job.numThreads}';
+      if (engine != null && loadedKey == key) {
         ports.replies.send(const _InitReply(error: null));
         return;
       }
       engine?.free();
       engine = null;
       await sherpa.initBindingsAsync();
-      final dir = job.packDir;
-      final config = sherpa.OfflineTtsConfig(
-        model: sherpa.OfflineTtsModelConfig(
-          supertonic: sherpa.OfflineTtsSupertonicModelConfig(
-            durationPredictor: '$dir/duration_predictor.int8.onnx',
-            textEncoder: '$dir/text_encoder.int8.onnx',
-            vectorEstimator: '$dir/vector_estimator.int8.onnx',
-            vocoder: '$dir/vocoder.int8.onnx',
-            ttsJson: '$dir/tts.json',
-            unicodeIndexer: '$dir/unicode_indexer.bin',
-            voiceStyle: '$dir/voice.bin',
-          ),
-          numThreads: job.numThreads,
-          debug: false,
-          provider: 'cpu',
-        ),
-        maxNumSentences: 2,
-      );
-      engine = sherpa.OfflineTts(config);
-      loadedDir = dir;
-      t('engine loaded (threads=${job.numThreads})');
-      ports.replies.send(const _InitReply(error: null));
+      final (next, provider) = loadEngine(job);
+      engine = next;
+      loadedKey = key;
+      t('engine loaded (${job.engine}, provider=$provider, threads=${job.numThreads})');
+      ports.replies.send(_InitReply(error: null, provider: provider));
     } on Object catch (error, stack) {
       dlog('tts.worker', 'init failed: $error\n$stack');
       ports.replies.send(_InitReply(error: '$error'));
@@ -136,13 +203,18 @@ Future<void> _ttsWorkerMain(
         config: sherpa.OfflineTtsGenerationConfig(
           sid: job.sid,
           speed: job.speed,
-          extra: {'lang': job.language, 'num_steps': job.numSteps},
+          referenceAudio: job.referenceAudio,
+          referenceSampleRate: job.referenceSampleRate,
+          numSteps: job.numSteps,
+          extra: {'lang': job.language},
         ),
       );
+      // The pocket engine outputs a quiet peak (~0.3); normalize so playback is
+      // audible and consistent across lines and voices.
       ports.replies.send(
         _RenderReply(
           id: job.id,
-          samples: audio.samples,
+          samples: normalizePeak(audio.samples),
           sampleRate: audio.sampleRate,
           error: null,
         ),
@@ -196,7 +268,7 @@ class TtsWorkerHandle {
   final ReceivePort _readyPort;
   final ReceivePort _replyPort;
   final ReceivePort _errorPort;
-  final _pendingInit = <Completer<void>>[];
+  final _pendingInit = <Completer<String?>>[];
   final _pendingRender = <int, Completer<TtsSamples>>{};
   SendPort? _commands;
   int _nextId = 0;
@@ -205,11 +277,14 @@ class TtsWorkerHandle {
   bool get disposed => _disposed;
   bool get ready => _commands != null;
 
-  /// Spawns the isolate and loads the engine from [packDir]. Throws if the
-  /// worker cannot start or the engine cannot load.
+  /// Spawns the isolate and loads the engine described by [pack]. Returns the
+  /// provider that actually loaded (which may be a CPU fallback).
   static Future<TtsWorkerHandle> spawn({
     required String packDir,
+    required String engine,
+    required String provider,
     required int numThreads,
+    PocketModelFiles? pocket,
   }) async {
     final ready = ReceivePort();
     final replies = ReceivePort();
@@ -223,7 +298,13 @@ class TtsWorkerHandle {
     );
     final handle = TtsWorkerHandle._(isolate, ready, replies, errors);
     try {
-      await handle._bootstrap(packDir, numThreads);
+      await handle._bootstrap(
+        packDir: packDir,
+        engine: engine,
+        provider: provider,
+        numThreads: numThreads,
+        pocket: pocket,
+      );
     } on Object {
       await handle.dispose();
       rethrow;
@@ -231,7 +312,13 @@ class TtsWorkerHandle {
     return handle;
   }
 
-  Future<void> _bootstrap(String packDir, int numThreads) async {
+  Future<void> _bootstrap({
+    required String packDir,
+    required String engine,
+    required String provider,
+    required int numThreads,
+    PocketModelFiles? pocket,
+  }) async {
     final readySignal = Completer<SendPort>();
     _readyPort.listen((message) {
       if (message is _Ready && !readySignal.isCompleted) {
@@ -250,11 +337,19 @@ class TtsWorkerHandle {
     );
     _commands = commands;
 
-    final init = Completer<void>();
+    final init = Completer<String?>();
     _pendingInit.add(init);
-    commands.send(_InitJob(packDir: packDir, numThreads: numThreads));
-    await init.future;
-    dlog('tts.worker', 'ready');
+    commands.send(
+      _InitJob(
+        packDir: packDir,
+        engine: engine,
+        provider: provider,
+        numThreads: numThreads,
+        pocket: pocket,
+      ),
+    );
+    final loadedProvider = await init.future;
+    dlog('tts.worker', 'ready (provider=${loadedProvider ?? provider})');
   }
 
   void _onReply(dynamic message) {
@@ -263,7 +358,7 @@ class TtsWorkerHandle {
       if (message.error != null) {
         init?.completeError(StateError(message.error!));
       } else {
-        init?.complete();
+        init?.complete(message.provider);
       }
       return;
     }
@@ -294,13 +389,18 @@ class TtsWorkerHandle {
     _pendingRender.clear();
   }
 
-  /// Synthesises [text] at [sid]/[speed] and returns the raw samples.
+  /// Synthesises [text] and returns the raw samples.
+  ///
+  /// A cloning engine uses [referenceAudio] (mono, [-1,1]); an index engine
+  /// uses [sid]. Only the relevant one is read by the worker.
   Future<TtsSamples> render({
     required String text,
-    required int sid,
     required double speed,
     required int numSteps,
     required String language,
+    Float32List? referenceAudio,
+    int referenceSampleRate = 0,
+    int sid = 0,
   }) {
     if (_disposed) {
       return Future.error(StateError('TTS worker disposed'));
@@ -316,10 +416,12 @@ class TtsWorkerHandle {
       _RenderJob(
         id: id,
         text: text,
-        sid: sid,
         speed: speed,
         numSteps: numSteps,
         language: language,
+        referenceAudio: referenceAudio,
+        referenceSampleRate: referenceSampleRate,
+        sid: sid,
       ),
     );
     return completer.future;

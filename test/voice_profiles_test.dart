@@ -45,7 +45,7 @@ void main() {
       Character(id: 'pedro', name: 'Don Pedro'),
       Character(id: 'beatriz', name: 'Beatriz'),
     ]);
-    final assignments = assignVoices(play, _pack());
+    final assignments = assignVoices(play, _pack().voices);
     final pack = _pack();
     final pedroVoice = pack.voices.firstWhere(
       (v) => v.id == assignments['pedro']!.voiceId,
@@ -60,7 +60,7 @@ void main() {
       Character(id: 'c', name: 'Carla'),
       Character(id: 'd', name: 'Diego'),
     ]);
-    final assignments = assignVoices(play, _pack());
+    final assignments = assignVoices(play, _pack().voices);
     final ids = {
       'a',
       'b',

@@ -32,8 +32,8 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
-        // flutter_local_notifications uses java.time and friends, which need
-        // the desugared core library on minSdk 21.
+        // record / just_audio use java.time and friends, which need the
+        // desugared core library on minSdk 21.
         isCoreLibraryDesugaringEnabled = true
     }
 

@@ -11,7 +11,7 @@ import 'package:ruway/features/speech/playback_controller.dart';
 import 'package:ruway/features/speech/tts_engine.dart';
 
 /// TTS stand-in: instant, with a duration proportional to the text.
-class FakeTts implements SupertonicTts {
+class FakeTts implements TtsEngine {
   final List<String> spoken = [];
   final List<double> speeds = [];
 
@@ -21,7 +21,7 @@ class FakeTts implements SupertonicTts {
   @override
   Future<RenderedSpeech> speak({
     required String text,
-    required int sid,
+    required TtsVoice voice,
     double speed = 1.0,
     String language = 'es',
     int numSteps = 8,
@@ -193,6 +193,7 @@ PlaybackController _controller(
     settings: settings,
     myRoleId: myRoleId,
     pack: _pack,
+    voices: _pack.voices,
     tts: tts,
     player: player,
     writer: FakeWriter(),
@@ -338,6 +339,7 @@ void main() {
       settings: const RehearsalSettings(myTurn: MyTurn.spoken),
       myRoleId: 'ana',
       pack: _pack,
+      voices: _pack.voices,
       tts: tts,
       player: player,
       writer: FakeWriter(),
@@ -417,5 +419,20 @@ void main() {
       expect(tts.spoken, contains('Tres.'));
       controller.dispose();
     });
+  });
+
+  test('currentOrNull is null past the last line (never throws)', () async {
+    final tts = FakeTts();
+    final controller = _controller(tts, FakePlayer());
+    unawaited(controller.play());
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+
+    // The run finished: the listener still fires one last time. Reading
+    // `current` here would index past the end (the grey-ErrorWidget crash);
+    // currentOrNull must return null instead.
+    expect(controller.atEnd, isTrue);
+    expect(() => controller.currentOrNull, returnsNormally);
+    expect(controller.currentOrNull, isNull);
+    controller.dispose();
   });
 }

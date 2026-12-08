@@ -23,7 +23,6 @@ class SettingsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final manifest = ref.watch(modelManifestProvider).value;
-    final installed = ref.watch(installedPacksProvider).value ?? const {};
 
     return Scaffold(
       body: Stack(
@@ -60,26 +59,9 @@ class SettingsScreen extends ConsumerWidget {
                   const AppLoading()
                 else
                   for (final pack in manifest.packs) ...[
-                    _PackRow(pack: pack, installed: installed.contains(pack.id)),
+                    _PackRow(pack: pack),
                     const SizedBox(height: 10),
                   ],
-                const SizedBox(height: 12),
-                FilledButton.icon(
-                  onPressed: tlog('settings.downloadModels', () async {
-                    final ok = await ref
-                        .read(downloadControllerProvider.notifier)
-                        .downloadAll();
-                    if (ok && context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Modelos verificados e instalados.'),
-                        ),
-                      );
-                    }
-                  }),
-                  icon: const Icon(Icons.download_rounded),
-                  label: const Text('Descargar o reparar modelos'),
-                ),
                 const SizedBox(height: 24),
                 const Center(child: PlaybillDivider()),
                 const SizedBox(height: 18),
@@ -87,11 +69,25 @@ class SettingsScreen extends ConsumerWidget {
                   contentPadding: EdgeInsets.zero,
                   leading: const Icon(Icons.receipt_long_rounded),
                   title: const Text('Diagnóstico'),
-                  subtitle: const Text('Archivos, tamaños, hashes y plataforma'),
+                  subtitle: const Text('Archivos, tamaños, proveedor y plataforma'),
                   trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: tlog(
                     'settings.diagnostics',
                     () => context.push(RoutePaths.diagnostics),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.description_outlined),
+                  title: const Text('Licencias'),
+                  subtitle: const Text(
+                    'Créditos de la voz (Pocket TTS, CC BY 4.0)',
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: tlog(
+                    'settings.licenses',
+                    () => context.push(RoutePaths.licenses),
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -110,10 +106,9 @@ class SettingsScreen extends ConsumerWidget {
 }
 
 class _PackRow extends StatelessWidget {
-  const _PackRow({required this.pack, required this.installed});
+  const _PackRow({required this.pack});
 
   final ModelPack pack;
-  final bool installed;
 
   @override
   Widget build(BuildContext context) {
@@ -126,12 +121,7 @@ class _PackRow extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(
-            installed
-                ? Icons.check_circle_rounded
-                : Icons.download_for_offline_outlined,
-            color: installed ? AppColors.success : AppColors.warning,
-          ),
+          const Icon(Icons.check_circle_rounded, color: AppColors.success),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
@@ -139,18 +129,13 @@ class _PackRow extends StatelessWidget {
               children: [
                 Text(pack.title, style: AppTypography.headlineSmall),
                 Text(
-                  '${pack.params} · ${formatBytes(pack.bytes)} · ${pack.license}',
+                  '${pack.params} · ${formatBytes(pack.bytes)} · '
+                  '${pack.voices.length} voces · ${pack.license}',
                   style: AppTypography.bodySmall.copyWith(
                     color: AppColors.muted,
                   ),
                 ),
               ],
-            ),
-          ),
-          Text(
-            installed ? 'Instalado' : 'Pendiente',
-            style: AppTypography.labelMedium.copyWith(
-              color: installed ? AppColors.success : AppColors.warning,
             ),
           ),
         ],

@@ -3,34 +3,43 @@ import '../../script/domain/script_model.dart';
 
 /// A character's effective voice, resolved from the play's choice and the
 /// manifest default.
+///
+/// The [option] carries the reference recording (pocket) or sid (index engine);
+/// [voiceId] is its stable id, which is what the cache key and the saved play
+/// store.
 class VoiceAssignment {
   const VoiceAssignment({
     required this.characterId,
     required this.voiceId,
-    required this.sid,
+    required this.option,
     required this.speed,
   });
 
   final String characterId;
   final String voiceId;
-  final int sid;
+  final VoiceOption option;
   final double speed;
 }
 
-/// Assigns each character a distinct voice from [pack].
+/// Assigns each character a distinct voice from [voices].
 ///
 /// Characters keep the voice stored on the play when it still exists in the
-/// pack; the rest are handed out in order so two characters never share a
+/// pool; the rest are handed out in order so two characters never share a
 /// timbre unless the cast is larger than the voice pool.
-Map<String, VoiceAssignment> assignVoices(Play play, ModelPack? pack) {
+Map<String, VoiceAssignment> assignVoices(Play play, List<VoiceOption> voices) {
   final result = <String, VoiceAssignment>{};
-  if (pack == null) return result;
-
-  final voices = pack.voices;
   if (voices.isEmpty) return result;
 
   final used = <String>{};
   final actors = play.speakingCast;
+
+  VoiceAssignment assignmentFor(Character c, VoiceOption voice) =>
+      VoiceAssignment(
+        characterId: c.id,
+        voiceId: voice.id,
+        option: voice,
+        speed: voiceSpeedFor(c.id),
+      );
 
   // Pass 1: honour stored choices.
   for (final character in actors) {
@@ -39,12 +48,7 @@ Map<String, VoiceAssignment> assignVoices(Play play, ModelPack? pack) {
     final voice = voices.where((v) => v.id == stored).firstOrNull;
     if (voice == null || used.contains(voice.id)) continue;
     used.add(voice.id);
-    result[character.id] = VoiceAssignment(
-      characterId: character.id,
-      voiceId: voice.id,
-      sid: voice.sid,
-      speed: voiceSpeedFor(character.id),
-    );
+    result[character.id] = assignmentFor(character, voice);
   }
 
   // Pass 1b: a character with a stored gender — or a name that states one
@@ -59,12 +63,7 @@ Map<String, VoiceAssignment> assignVoices(Play play, ModelPack? pack) {
     final voice = _nextUnused(pool, used);
     if (voice == null) continue;
     used.add(voice.id);
-    result[character.id] = VoiceAssignment(
-      characterId: character.id,
-      voiceId: voice.id,
-      sid: voice.sid,
-      speed: voiceSpeedFor(character.id),
-    );
+    result[character.id] = assignmentFor(character, voice);
   }
 
   // Pass 2: fill the rest by alternating between the female and male pools.
@@ -86,19 +85,14 @@ Map<String, VoiceAssignment> assignVoices(Play play, ModelPack? pack) {
         _nextUnused(secondary, used) ??
         voices[i % voices.length];
     used.add(voice.id);
-    result[character.id] = VoiceAssignment(
-      characterId: character.id,
-      voiceId: voice.id,
-      sid: voice.sid,
-      speed: voiceSpeedFor(character.id),
-    );
+    result[character.id] = assignmentFor(character, voice);
   }
 
   // Narrator: the last voice, deliberately distinct, slower.
   result['narrator'] = VoiceAssignment(
     characterId: 'narrator',
     voiceId: voices.last.id,
-    sid: voices.last.sid,
+    option: voices.last,
     speed: 0.96,
   );
 
@@ -137,25 +131,4 @@ double voiceSpeedFor(String characterId) {
   }
   final tilt = (hash % 9) - 4; // -4…4
   return (1.0 + tilt * 0.012).clamp(0.9, 1.1);
-}
-
-/// "Voz 3 · cálida" for the playbill.
-///
-/// Reports the voice the character will actually be heard in: the stored choice
-/// when it exists, otherwise the auto-assigned one. The playbill and the cast
-/// editor must never disagree about this.
-String voiceLabelFor(
-  Character character,
-  ModelManifest? manifest,
-  VoiceAssignment? assignment,
-) {
-  final pack = manifest?.byKind(ModelKind.tts);
-  final voices = pack?.voices ?? const <VoiceOption>[];
-  final voice =
-      voices.where((v) => v.id == character.voiceId).firstOrNull ??
-      voices.where((v) => v.id == assignment?.voiceId).firstOrNull;
-  if (voice == null) return 'Sin voz asignada';
-  final speed = (assignment?.speed ?? voiceSpeedFor(character.id))
-      .toStringAsFixed(2);
-  return '${voice.label} · ${voice.hint} · $speed×';
 }
