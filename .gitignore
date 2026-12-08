@@ -22,9 +22,19 @@ android/app/release/
 # Local
 *.log
 .DS_Store
-# Model files are downloaded at runtime, never committed
-assets/models/*.onnx
-assets/models/*.bin
+# Model weights and voice clips are binary blobs: NEVER committed.
+# The repo ships the manifest + checksums + the recipe (TODO.md §RECIPE) only;
+# the pack is materialized locally and into the build artifact. GitHub rejects
+# files > 100 MB and this repo has no Git LFS, so the 302 MB lm_main.onnx alone
+# blocks any push. Keep these ignored.
+assets/models/**/*.onnx
+assets/models/**/*.bin
+assets/models/pocket-es/voices/*.wav
+
+# Phase-1 VelvetVoice/pocket-tts feasibility spike (throwaway env, weights,
+# ONNX, rendered WAVs). Ignore everything except the written report.
+tools/bench/velvet-spike/*
+!tools/bench/velvet-spike/REPORT.md
 
 # ── Secrets ────────────────────────────────────────────────────────────────
 # There is no app env file: testing-local reads ../backend/.env/testing-local.env

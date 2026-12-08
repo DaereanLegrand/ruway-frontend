@@ -1,0 +1,27 @@
+Pocket TTS — Spanish voice pack
+==============================
+
+Model weights: CC BY 4.0
+  Base model:  kyutai/pocket-tts  (Kyutai)
+               https://huggingface.co/kyutai/pocket-tts
+  ONNX export: KevinAHM/pocket-tts-onnx
+               https://huggingface.co/KevinAHM/pocket-tts-onnx
+
+Inference code: Apache License 2.0 (sherpa-onnx, k2-fsa)
+
+Changes made for Ruway:
+  - Packaged the kyutai Pocket TTS `spanish` checkpoint as fp32 ONNX.
+  - Baked the "BOS before voice" conditioning frame into encoder.onnx so the
+    stock sherpa-onnx pocket runtime produces correctly terminated audio.
+  - Bundled the eight preset voice reference clips (alba, azelma, cosette,
+    eponine, fantine, javert, jean, marius).
+
+Attribution: This app uses Pocket TTS by Kyutai (CC BY 4.0). The eight voices
+are zero-shot clones from reference recordings shipped with the model. All
+speech is generated on-device; no audio leaves the phone.
+
+Full license: https://creativecommons.org/licenses/by/4.0/legalcode
+
+You are free to share and adapt the material for any purpose, including
+commercially, provided you give appropriate credit, provide a link to the
+license, and indicate if changes were made.

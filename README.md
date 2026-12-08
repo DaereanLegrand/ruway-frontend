@@ -30,10 +30,13 @@ Ruway has no backend yet; the vocabulary is in place so one drops in unchanged
 
 | Part | Model | Params | Size |
 |---|---|---|---|
-| Voice | Supertonic 3 int8 (sherpa-onnx) | ≈99 M | 145 MB |
+| Voice | Pocket TTS `es` fp32 (sherpa-onnx) | ≈6 M | ~441 MB |
 
-It is downloaded once, on consent, into ApplicationSupport and verified by
-SHA-256 before use. Numbers: `docs/BENCHMARK.md`.
+The pack ships **bundled** in the app (`assets/models/pocket-es/`), materialized
+into ApplicationSupport on first run — no download, no network. The binary
+weights are **not** in git (GitHub's 100 MB limit, no LFS): the repo keeps the
+manifest + `checksums.sha256` + the recipe in `TODO.md` §RECIPE, and the pack is
+produced locally and into the build artifact. Numbers: `docs/BENCHMARK.md`.
 
 ## Docs
 

@@ -1,30 +1,42 @@
-# Speech benchmark — iPhone 11 simulator
+# Speech benchmark — Pocket TTS (Spanish)
 
-Device: iPhone 11 simulator (iOS 27.0, arm64).
-Command: `BENCH_DIR=$HOME/Downloads/ruway-models bash scripts/bench.sh`.
-Re-run: `flutter test integration_test/tts_bench_test.dart -d <device> --dart-define=BENCH_DIR=<dir>`.
+Two datasets, both honest about where they were measured:
 
-All numbers are from the shipped int8 packs, `provider: cpu`, 2 threads.
+## A. Host (macOS Apple Silicon, CPU) — Phase-1 spike
 
-## Voice — Supertonic 3 int8
+Source: `tools/bench/velvet-spike/REPORT.md`. sherpa-onnx 2.0.3 (Python),
+`provider=cpu`, 4 threads, int8 pack, 5 Spanish sentences, CER via
+`faster-whisper small`.
 
-≈99 M parameters · 145 MB · OpenRAIL-M · 24 kHz · 8 denoising steps.
+| variant | size (5 graphs) | load | RTF | mean CER |
+|---|---|---|---|---|
+| **fp32 (shipped)** | **441 MB** | 0.55 s | 0.26 | 0.02 |
+| **prebuilt int8** | **158 MB** | 0.31 s | 0.21 | **0.013** |
+| dynamic int8 | 135 MB | 0.30 s | 0.22 | 0.024 |
+| 4-bit (NBits) | 99 MB | 0.37 s | 0.24 | **0.529 — rejected** |
 
-| line | words | model load | synthesis | audio | RTF |
-|---|---|---|---|---|---|
-| short | 7 | 504 ms | 1001 ms | 3.70 s | 0.271 |
-| medium | 22 | — | 2191 ms | 9.45 s | 0.232 |
-| long | 41 | — | 3229 ms | 14.87 s | 0.217 |
+8-bit holds fp32 quality; fp16 ONNX is unusable (fails/slower); 4-bit corrupts
+the output (wrong words, rambles). **Ship fp32** — the user requirement; int8 is
+a fallback only if the pack ever must fit a smaller artifact. The baseline ES
+model can ramble on very long single sentences
+(one 5-sentence test line hit CER 0.37, reproduced in the official reference
+runner) — synthesize per script line, which the app already does.
 
-Reading: about a quarter of real time, i.e. a 4× speed-up over playback on the
-simulator. Load is once per app session. A full 66-line act is roughly 4–5
-minutes of audio ≈ 60–70 s of synthesis, which is why the player synthesizes
-line *n+1* while line *n* plays.
+## B. On device — to be re-measured
 
-## Consequences for the app
+Re-run the shipped numbers with
+`BENCH_DIR=<dir with pocket-es/> bash scripts/bench.sh` (the bench reads the
+pack's voices + `pack.numSteps`). Record: load, synthesis, audio, RTF, and the
+execution provider actually used (CPU vs CoreML/NNAPI fall-back) — the worker
+logs `[tts.worker] engine loaded (pocket, provider=…)`.
 
-- The only download is the voice pack: **145 MB**.
-- `provider: cpu` is deliberate: the sherpa-onnx binaries on pub.dev do not
-  implement CoreML/NNAPI for these operators (see sherpa-onnx issue #2443), so
-  claiming Neural Engine use would be false. If RTF becomes a problem on older
-  hardware, the next step is a custom sherpa-onnx build with the CoreML EP.
+## Notes
+
+- Pack ships **bundled** (no download). `provider` prefers CoreML (iOS) / NNAPI
+  (Android) with a logged CPU fall-back.
+- `numSteps` is 1 for pocket (1-step flow matching); `speed` maps to the engine's
+  rate control.
+- Base model: kyutai/pocket-tts `spanish` bundle; fp32 ONNX export by
+  `KevinAHM/pocket-tts-onnx`; BOS-before-voice baked into `encoder.onnx` so
+  stock sherpa fires EOS. License CC-BY-4.0 (attribution required). Pack is not
+  in git — recipe in `TODO.md` §RECIPE, integrity in `checksums.sha256`.

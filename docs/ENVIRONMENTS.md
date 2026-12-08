@@ -3,12 +3,12 @@
 Ruway has **no backend today**. The environment vocabulary exists so a backend
 drops in without renaming anything, exactly as in Samay and Hakuy.
 
-| ENV | Backend | Model downloads | Signing |
+| ENV | Backend | Voice pack | Signing |
 |---|---|---|---|
-| `testing-local` | local Docker stack, once `../backend` exists | on device, from the public URL in the manifest | debug |
-| `testing` | hosted testing API | on device | store-grade, vault-gated |
-| `staging` | vault-gated | on device | vault-gated |
-| `prod` | vault-gated | on device | vault-gated |
+| `testing-local` | local Docker stack, once `../backend` exists | bundled in the app | debug |
+| `testing` | hosted testing API | bundled | store-grade, vault-gated |
+| `staging` | vault-gated | bundled | vault-gated |
+| `prod` | vault-gated | bundled | vault-gated |
 
 ## What never enters the repo
 

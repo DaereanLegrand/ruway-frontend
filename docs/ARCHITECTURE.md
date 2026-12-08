@@ -11,11 +11,11 @@ lib/
   features/
     library/         library screen (home), playbill (play screen), voice profiles
     script/domain/   parser, language detector, rehearsal settings, play model
-    models/          voice manifest, downloader, first-launch dialog, notifications
+    models/          voice manifest, bundled-pack store (materialize), providers
     speech/          TTS, voice preview (worker isolate), playback controller,
                      cue model, cast sheet, rehearsal sheet, script screen
-    settings/        settings + diagnostics
-  shared/ornaments/  painted theatre chrome and the download ring
+    settings/        settings, diagnostics, licenses (attribution)
+  shared/ornaments/  painted theatre chrome
   shared/widgets/    app_header (floating), app_spinner, display_text, vignette
 ```
 
@@ -31,13 +31,21 @@ pinned by `test/playback_controller_test.dart`.
 
 ## Speech
 
-- Voice: Supertonic 3 int8 via sherpa-onnx `OfflineTts`.
-- CPU, 2 threads. No CoreML/NNAPI claim: the published binaries do not
-  implement those operators (sherpa-onnx issue #2443).
-- **All native speech work runs in a worker isolate.** Loading the ~145 MB
-  engine and every `generateWithConfig` call happen in one long-lived isolate
+- Voice: Pocket TTS `spanish` (kyutai fp32 ONNX) via sherpa-onnx `OfflineTts`'s
+  `pocket` engine. Bundled in the app (`assets/models/pocket-es/`), materialized
+  into ApplicationSupport (`ModelDownloader.materialize`). The `.onnx` weights
+  and reference `.wav`s are **not** in git — the repo keeps the manifest,
+  `checksums.sha256` and the recipe; the pack ships in the build artifact.
+- **A voice is a reference clip.** `VoiceOption.reference` points at a bundled
+  WAV; `TtsVoice` decodes it (pure Dart, `WavWriter.decode`) into the
+  `referenceAudio` sherpa clones from. There is no speaker index.
+- Execution provider prefers CoreML (iOS) / NNAPI (Android); the worker retries
+  on CPU if the device EP refuses an operator, and reports the provider it
+  actually loaded.
+- **All native speech work runs in a worker isolate.** Loading the engine and
+  every `generateWithConfig` call happen in one long-lived isolate
   (`lib/features/speech/tts_worker.dart`, `TtsWorkerHandle`); the UI isolate only
-  awaits replies. Both playback (`WorkerSupertonicTts`) and voice audition
+  awaits replies. Both playback (`WorkerTtsEngine`) and voice audition
   (`VoicePreviewer`) share this design — the engine is not re-entrant, so each
   handle serialises jobs. This is what keeps the UI from freezing while the
   script warms up (the "Preparando la voz" bar advances smoothly and spinners
@@ -172,7 +180,7 @@ model download.
   depending on the mode) rather than synthesised, and are excluded from the
   warm-up's render set.
 - Synthesising one line is the sherpa-onnx `OfflineTts` call; it is serialized
-  inside `SupertonicTts` because the native engine is not re-entrant.
+  inside `PocketTts`/`TtsWorkerHandle` because the native engine is not re-entrant.
 
 ## §chrome-header — the floating transparent header
 
@@ -198,7 +206,7 @@ each voice so a character can be auditioned in the Personajes sheet.
 
 - It shares the same **worker-isolate design** as playback
   (`tts_worker.dart`, one `TtsWorkerHandle` per warm/audition). The UI isolate
-  only starts/stops playback; the ~12 s warm of all ten voices (once per
+  only starts/stops playback; the ~12 s warm of all voices (once per
   install, and lazily when the sheet opens) never freezes a frame.
 - Samples come back from the worker and are encoded to the temp dir with the
   pure-Dart `WavWriter`, then reused. The per-voice control shows
@@ -210,14 +218,14 @@ each voice so a character can be auditioned in the Personajes sheet.
 
 - `dlog(tag, msg)` — timestamped line, tagged with the isolate role.
 - `dtimer(tag)` — a stopwatch whose call logs `elapsed · message` (used for
-  startup, the library load, the download, the script bootstrap, the worker).
+  startup, the library load, pack materialization, the script bootstrap, the worker).
 - `tlog` / `tlogAsync` / `tlogValue` — wrappers that log `[tap] <name>` then run
   the callback. **Every interactive control is wrapped** (`onPressed:
   tlog('screen.action', fn)`), so a misbehaving tap can be traced from the
-  console. Engine actions log `[engine.*]`; the download logs `[download*]`.
+  console. Engine actions log `[engine.*]`; pack materialization logs `[materialize]`.
 - A debug-only `[heartbeat]` ticks every 250 ms on the UI isolate; a gap larger
-  than ~400 ms in the log means the main isolate blocked (how the download
-  freeze was found and proven fixed).
+  than ~400 ms in the log means the main isolate blocked (how isolates were
+  proven to keep the UI free).
 
 ## §data — the play model and its persistence
 
@@ -256,6 +264,7 @@ Flat go_router (`core/router`):
 | `/play/:id/script?cue=` | Script screen; `cue` parks on an act/scene header |
 | `/settings?from=` | Settings; `from` is the route its back arrow returns to |
 | `/settings/diagnostics` | Diagnostics |
+| `/settings/licenses` | Licenses (voice-model attribution) |
 
 Back buttons `pop()` when they can and fall back to a known route, so they are
 never dead. Settings remembers where it was opened from (`settingsFrom`).
