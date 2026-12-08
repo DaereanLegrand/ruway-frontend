@@ -469,16 +469,11 @@ dev: guard-local
 			$(ANDROID_RUN); \
 		fi; \
 	elif [ "$(TARGET)" = "simulator" ]; then \
-		DEVS=$$(xcrun simctl list devices booted | awk -F '[()]' '/Booted/ {print $$2}'); \
-		if [ -z "$$DEVS" ]; then \
-			DEV=$$(xcrun simctl list devices available | awk -F '[()]' '/iPhone/ {print $$2; exit}'); \
+		DEV=$$(tools/pick_simulator.sh --pick); \
+		if [ -z "$$DEV" ]; then \
+			DEV=$$(tools/pick_simulator.sh --default); \
 			xcrun simctl boot "$$DEV"; \
 			open -a Simulator; \
-		elif [ $$(echo "$$DEVS" | wc -l | tr -d ' ') -eq 1 ]; then \
-			DEV=$$DEVS; \
-		else \
-			echo "$$DEVS" | gum choose --header "Pick a simulator:" > /tmp/_sim_pick && \
-			DEV=$$(cat /tmp/_sim_pick); \
 		fi; \
 		flutter run $(PUB_FLAG) $(ENV_DEFINES) -d "$$DEV"; \
 	elif [ "$(TARGET)" = "ios" ]; then \
@@ -572,9 +567,9 @@ install: guard-local
 			exit 1; \
 		fi; \
 		if [ "$(ALL_SIMS)" = "1" ]; then \
-			DEVS=$$(xcrun simctl list devices booted | awk -F '[()]' '/Booted/ {print $$2}'); \
+			DEVS=$$(tools/pick_simulator.sh --all); \
 			if [ -z "$$DEVS" ]; then \
-				DEV=$$(xcrun simctl list devices available | awk -F '[()]' '/iPhone/ {print $$2; exit}'); \
+				DEV=$$(tools/pick_simulator.sh --default); \
 				xcrun simctl boot "$$DEV"; \
 				open -a Simulator; \
 				DEVS="$$DEV"; \
@@ -583,16 +578,11 @@ install: guard-local
 				xcrun simctl install "$$DEV" "$$APP" && echo "Installed to simulator $$DEV"; \
 			done; \
 		else \
-			DEVS=$$(xcrun simctl list devices booted | awk -F '[()]' '/Booted/ {print $$2}'); \
-			if [ -z "$$DEVS" ]; then \
-				DEV=$$(xcrun simctl list devices available | awk -F '[()]' '/iPhone/ {print $$2; exit}'); \
+			DEV=$$(tools/pick_simulator.sh --pick); \
+			if [ -z "$$DEV" ]; then \
+				DEV=$$(tools/pick_simulator.sh --default); \
 				xcrun simctl boot "$$DEV"; \
 				open -a Simulator; \
-			elif [ $$(echo "$$DEVS" | wc -l | tr -d ' ') -eq 1 ]; then \
-				DEV=$$DEVS; \
-			else \
-				echo "$$DEVS" | gum choose --header "Pick a simulator:" > /tmp/_sim_pick && \
-				DEV=$$(cat /tmp/_sim_pick); \
 			fi; \
 			xcrun simctl install "$$DEV" "$$APP" && echo "Installed to simulator $$DEV"; \
 		fi; \
@@ -677,21 +667,13 @@ uninstall:
 			echo "Uninstalled $(APP_ID) from device $$DEVICE"; \
 		fi; \
 	elif [ "$(TARGET)" = "simulator" ]; then \
-		DEVS=$$(xcrun simctl list devices booted | awk -F '[()]' '/Booted/ {print $$2}'); \
-		if [ -z "$$DEVS" ]; then \
+		DEV=$$(tools/pick_simulator.sh --pick); \
+		if [ -z "$$DEV" ]; then \
 			echo "no booted simulator — skipped."; \
+		elif ! xcrun simctl get_app_container "$$DEV" "$(APP_ID)" >/dev/null 2>&1; then \
+			echo "$(APP_ID) not installed on simulator."; \
 		else \
-			if [ $$(echo "$$DEVS" | wc -l | tr -d ' ') -eq 1 ]; then \
-				DEV=$$DEVS; \
-			else \
-				echo "$$DEVS" | gum choose --header "Pick a simulator:" > /tmp/_sim_pick && \
-				DEV=$$(cat /tmp/_sim_pick); \
-			fi; \
-			if ! xcrun simctl get_app_container "$$DEV" "$(APP_ID)" >/dev/null 2>&1; then \
-				echo "$(APP_ID) not installed on simulator."; \
-			else \
-				xcrun simctl uninstall "$$DEV" "$(APP_ID)" && echo "Uninstalled $(APP_ID) from simulator $$DEV"; \
-			fi; \
+			xcrun simctl uninstall "$$DEV" "$(APP_ID)" && echo "Uninstalled $(APP_ID) from simulator $$DEV"; \
 		fi; \
 	else \
 		echo "TARGET=$(TARGET) unknown for uninstall."; \

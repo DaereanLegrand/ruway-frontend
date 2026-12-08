@@ -63,6 +63,13 @@ grep -q 'RELEASE_SECRETS     ?= ../../Admin/infra/tools/release-secrets.sh' Make
   || bad "RELEASE_SECRETS must point at ../../Admin/infra/tools/release-secrets.sh"
 [ -f tools/release-secrets.sh ] && bad "a vendored tools/release-secrets.sh must not exist" || ok "no vendored release-secrets.sh"
 
+# Simulator picker (Admin/infra/FRONTEND-STANDARD.md): one helper, Name (UDID)
+# labels, UDID passed to flutter/simctl. No inline picker in the Makefile.
+[ -x tools/pick_simulator.sh ] && ok "tools/pick_simulator.sh executable" || bad "tools/pick_simulator.sh missing or not executable"
+bash -n tools/pick_simulator.sh 2>/dev/null && ok "bash -n pick_simulator.sh" || bad "bash -n pick_simulator.sh"
+grep -q 'tools/pick_simulator.sh' Makefile && ok "Makefile uses tools/pick_simulator.sh" || bad "Makefile does not call tools/pick_simulator.sh"
+grep -q 'gum choose --header "Pick a simulator:"' Makefile && bad "Makefile still has an inline simulator picker" || ok "Makefile has no inline simulator picker"
+
 printf '\n'
 if [ "$fail" -ne 0 ]; then
   printf 'makefile-static: %d failure(s).\n' "$fail"

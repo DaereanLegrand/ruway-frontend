@@ -18,6 +18,8 @@ and env vocabulary already match Samay/Hakuy so `../backend` drops in.
   `$(APP_NAME).ipa`.
 
 ## Rules
+- Simulator pickers use `tools/pick_simulator.sh` (labels `Name (UDID)`, UDID
+  passed to flutter/simctl). Standard: `Admin/infra/FRONTEND-STANDARD.md`.
 - Everything runs on device. The only runtime network call is the model download
   described by `assets/models/manifest.json`; never add another.
 - Speech is voice only (TTS); speech-to-text/recognition is not a feature and

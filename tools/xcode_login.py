@@ -123,11 +123,11 @@ def resolve_device(requested: str, booted: list[tuple[str, str]]) -> tuple[str, 
     if len(booted) == 1:
         return booted[0]
 
-    names = [n for n, _ in booted]
+    labels = [f"{n} ({u})" for n, u in booted]
     try:
         picked = subprocess.run(
             ["gum", "choose", "--header", "Pick a simulator:"],
-            input="\n".join(names),
+            input="\n".join(labels),
             capture_output=True,
             text=True,
             check=True,
@@ -135,10 +135,10 @@ def resolve_device(requested: str, booted: list[tuple[str, str]]) -> tuple[str, 
     except (FileNotFoundError, subprocess.CalledProcessError):
         sys.exit(
             "❌  Multiple booted simulators — pass DEVICE=\"<name>\". "
-            f"Booted: {', '.join(names)}"
+            f"Booted: {', '.join(labels)}"
         )
     for n, u in booted:
-        if n == picked:
+        if picked == f"{n} ({u})":
             return n, u
     sys.exit(f"❌  Selection '{picked}' did not match a booted simulator.")
 
