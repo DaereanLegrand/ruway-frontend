@@ -13,36 +13,35 @@ accent subset, via fixie-ai mirror on Hugging Face:
 License: CC0-1.0 (Mozilla Common Voice), consenting volunteers.
 
 Each shipped clip is the RAW human source (cv_pool/<stem>.mp3), not the
-TTS demo, so cloning adds no synthetic artifact. All 20 are DISTINCT
-speakers (no repeated client id). Display names: original Quechua names
-for the first pick, popular current-era names for the three duplicate
-replacements (valeria, nicole, gabriel).
+TTS demo. All 20 are DISTINCT speakers (no repeated client id). Display
+names are modern Hispanic first names (renamed from the original Quechua
+names at the user's request; audio is unchanged).
 
 Selection: user-picked from TTS auditions (cv_out/SELECTION.json) plus
-3 replacement picks (Valeria=F_08, Nicole=F_47, Gabriel=M_15) that
-resolved the 3 duplicate pairs (chaska/qantu, killa/wayra, amaru/anka).
+3 replacement picks (valeria=F_08, fernanda=F_47, gabriel=M_15) that
+resolved the 3 duplicate pairs.
 
-voice      gender  pool     client id      accent
-illari     f       F_40     70b88c293afa   Andino-Pacífico: Colombia, Perú, Ecuador, oeste de Bolivia y Venezuela andina
-chaska     f       F_39     d078cab6384e   Andino-Pacífico: Colombia, Perú, Ecuador, oeste de Bolivia y Venezuela andina
-killa      f       F_30     8e967b9b3085   Andino-Pacífico: Colombia, Perú, Ecuador, oeste de Bolivia y Venezuela andina
-sisa       f       F_27     28f038c209a8   Andino-Pacífico: Colombia, Perú, Ecuador, oeste de Bolivia y Venezuela andina
-nina       f       F_23     8d2fd7d90078   Andino-Pacífico: Colombia, Perú, Ecuador, oeste de Bolivia y Venezuela andina
-sumaq      f       F_17     4fb3f1facfb5   Andino-Pacífico: Colombia, Perú, Ecuador, oeste de Bolivia y Venezuela andina
-kusi       f       F_12     d2b3270e23c0   Andino-Pacífico: Colombia, Perú, Ecuador, oeste de Bolivia y Venezuela andina
-tika       f       F_04     fe61640f9858   Andino-Pacífico: Colombia, Perú, Ecuador, oeste de Bolivia y Venezuela andina
-valeria    f       F_08     ed6048897071   Andino-Pacífico: Colombia, Perú, Ecuador, oeste de Bolivia y Venezuela andina
-nicole     f       F_47     05c75a6d96fb   Andino-Pacífico: Colombia, Perú, Ecuador, oeste de Bolivia y Venezuela andina
-amaru      m       M_48     5ae36b8d97c2   Andino-Pacífico: Colombia, Perú, Ecuador, oeste de Bolivia y Venezuela andina
-rumi       m       M_45     27b68afa1903   Andino-Pacífico: Colombia, Perú, Ecuador, oeste de Bolivia y Venezuela andina
-wayna      m       M_44     69cf99b2cfb8   Andino-Pacífico: Colombia, Perú, Ecuador, oeste de Bolivia y Venezuela andina
-sinchi     m       M_39     380963884ab9   Andino-Pacífico: Colombia, Perú, Ecuador, oeste de Bolivia y Venezuela andina
-yachay     m       M_34     e23c72d9a2b0   Andino-Pacífico: Colombia, Perú, Ecuador, oeste de Bolivia y Venezuela andina
-qori       m       M_30     6f576a5bbb97   Andino-Pacífico: Colombia, Perú, Ecuador, oeste de Bolivia y Venezuela andina
-waman      m       M_24     34825fd7ad0a   Andino-Pacífico: Colombia, Perú, Ecuador, oeste de Bolivia y Venezuela andina
-puma       m       M_19     bfbbb7c8cb72   Andino-Pacífico: Colombia, Perú, Ecuador, oeste de Bolivia y Venezuela andina
-mayu       m       M_00     0e374746677e   Andino-Pacífico: Colombia, Perú, Ecuador, oeste de Bolivia y Venezuela andina
-gabriel    m       M_15     9e5f0ae93165   Andino-Pacífico: Colombia, Perú, Ecuador, oeste de Bolivia y Venezuela andina
+voice        gender  pool     client id      accent
+camila       f       F_40     70b88c293afa   Andino-Pacífico: Colombia, Perú, Ecuador, oeste de Bolivia y Venezuela andina
+valentina    f       F_39     d078cab6384e   Andino-Pacífico: Colombia, Perú, Ecuador, oeste de Bolivia y Venezuela andina
+luciana      f       F_30     8e967b9b3085   Andino-Pacífico: Colombia, Perú, Ecuador, oeste de Bolivia y Venezuela andina
+isabella     f       F_27     28f038c209a8   Andino-Pacífico: Colombia, Perú, Ecuador, oeste de Bolivia y Venezuela andina
+sofia        f       F_23     8d2fd7d90078   Andino-Pacífico: Colombia, Perú, Ecuador, oeste de Bolivia y Venezuela andina
+ximena       f       F_17     4fb3f1facfb5   Andino-Pacífico: Colombia, Perú, Ecuador, oeste de Bolivia y Venezuela andina
+renata       f       F_12     d2b3270e23c0   Andino-Pacífico: Colombia, Perú, Ecuador, oeste de Bolivia y Venezuela andina
+daniela      f       F_04     fe61640f9858   Andino-Pacífico: Colombia, Perú, Ecuador, oeste de Bolivia y Venezuela andina
+valeria      f       F_08     ed6048897071   Andino-Pacífico: Colombia, Perú, Ecuador, oeste de Bolivia y Venezuela andina
+fernanda     f       F_47     05c75a6d96fb   Andino-Pacífico: Colombia, Perú, Ecuador, oeste de Bolivia y Venezuela andina
+mateo        m       M_48     5ae36b8d97c2   Andino-Pacífico: Colombia, Perú, Ecuador, oeste de Bolivia y Venezuela andina
+sebastian    m       M_45     27b68afa1903   Andino-Pacífico: Colombia, Perú, Ecuador, oeste de Bolivia y Venezuela andina
+santiago     m       M_44     69cf99b2cfb8   Andino-Pacífico: Colombia, Perú, Ecuador, oeste de Bolivia y Venezuela andina
+thiago       m       M_39     380963884ab9   Andino-Pacífico: Colombia, Perú, Ecuador, oeste de Bolivia y Venezuela andina
+matias       m       M_34     e23c72d9a2b0   Andino-Pacífico: Colombia, Perú, Ecuador, oeste de Bolivia y Venezuela andina
+lucas        m       M_30     6f576a5bbb97   Andino-Pacífico: Colombia, Perú, Ecuador, oeste de Bolivia y Venezuela andina
+diego        m       M_24     34825fd7ad0a   Andino-Pacífico: Colombia, Perú, Ecuador, oeste de Bolivia y Venezuela andina
+alejandro    m       M_19     bfbbb7c8cb72   Andino-Pacífico: Colombia, Perú, Ecuador, oeste de Bolivia y Venezuela andina
+daniel       m       M_00     0e374746677e   Andino-Pacífico: Colombia, Perú, Ecuador, oeste de Bolivia y Venezuela andina
+gabriel      m       M_15     9e5f0ae93165   Andino-Pacífico: Colombia, Perú, Ecuador, oeste de Bolivia y Venezuela andina
 
 Gender is verbatim from Common Voice metadata (F-pool = female_feminine,
 M-pool = male_masculine). No character hints ship — none are known.

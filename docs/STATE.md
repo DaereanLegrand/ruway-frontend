@@ -21,14 +21,15 @@ synthesis runs entirely on the phone — no backend, no account, no upload.
   run — no download, no network. The binary weights are **not** in git (GitHub
   100 MB cap, no LFS): the repo keeps the manifest + `checksums.sha256` + the
   recipe, and the pack ships only in the build artifact.
-- **Voices are reference clips, not ids.** The 20 shipped voices (`illari`,
-  `chaska`, `killa`, `sisa`, `nina`, `sumaq`, `kusi`, `tika`, `valeria`,
-  `nicole`, `amaru`, `rumi`, `wayna`, `sinchi`, `yachay`, `qori`, `waman`,
-  `puma`, `mayu`, `gabriel`) are short human WAVs the engine clones from via
+- **Voices are reference clips, not ids.** The 20 shipped voices are modern
+  Hispanic first names — `camila`, `valentina`, `luciana`, `isabella`, `sofia`,
+  `ximena`, `renata`, `daniela`, `valeria`, `fernanda` (F) and `mateo`,
+  `sebastian`, `santiago`, `thiago`, `matias`, `lucas`, `diego`, `alejandro`,
+  `daniel`, `gabriel` (M). Each is a short human WAV the engine clones from via
   `referenceAudio`; a cast voice is a `TtsVoice` carrying that clip. All 20 are
   **distinct** CC0 Mozilla Common Voice 17.0 Spanish (Andino-Pacífico)
-  volunteers, picked from TTS auditions (3 duplicate pairs were replaced with
-  `valeria`, `nicole`, `gabriel`); per-voice provenance is in
+  volunteers, picked from TTS auditions (3 duplicate pairs replaced with
+  `valeria`, `fernanda`, `gabriel`); per-voice provenance is in
   `assets/licenses/voices-provenance.txt`. No fabricated character hints ship.
 - **Users create voices.** In Personajes → **Crear una voz**: name it, pick a
   gender, then **record** (mic) or **import** an audio file. The clip is

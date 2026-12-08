@@ -31,52 +31,52 @@
       },
       "voices": [
         {
-          "id": "illari",
-          "label": "Illari",
+          "id": "camila",
+          "label": "Camila",
           "gender": "f",
-          "ref": "voices/illari.wav"
+          "ref": "voices/camila.wav"
         },
         {
-          "id": "chaska",
-          "label": "Chaska",
+          "id": "valentina",
+          "label": "Valentina",
           "gender": "f",
-          "ref": "voices/chaska.wav"
+          "ref": "voices/valentina.wav"
         },
         {
-          "id": "killa",
-          "label": "Killa",
+          "id": "luciana",
+          "label": "Luciana",
           "gender": "f",
-          "ref": "voices/killa.wav"
+          "ref": "voices/luciana.wav"
         },
         {
-          "id": "sisa",
-          "label": "Sisa",
+          "id": "isabella",
+          "label": "Isabella",
           "gender": "f",
-          "ref": "voices/sisa.wav"
+          "ref": "voices/isabella.wav"
         },
         {
-          "id": "nina",
-          "label": "Nina",
+          "id": "sofia",
+          "label": "Sofía",
           "gender": "f",
-          "ref": "voices/nina.wav"
+          "ref": "voices/sofia.wav"
         },
         {
-          "id": "sumaq",
-          "label": "Sumaq",
+          "id": "ximena",
+          "label": "Ximena",
           "gender": "f",
-          "ref": "voices/sumaq.wav"
+          "ref": "voices/ximena.wav"
         },
         {
-          "id": "kusi",
-          "label": "Kusi",
+          "id": "renata",
+          "label": "Renata",
           "gender": "f",
-          "ref": "voices/kusi.wav"
+          "ref": "voices/renata.wav"
         },
         {
-          "id": "tika",
-          "label": "Tika",
+          "id": "daniela",
+          "label": "Daniela",
           "gender": "f",
-          "ref": "voices/tika.wav"
+          "ref": "voices/daniela.wav"
         },
         {
           "id": "valeria",
@@ -85,64 +85,64 @@
           "ref": "voices/valeria.wav"
         },
         {
-          "id": "nicole",
-          "label": "Nicole",
+          "id": "fernanda",
+          "label": "Fernanda",
           "gender": "f",
-          "ref": "voices/nicole.wav"
+          "ref": "voices/fernanda.wav"
         },
         {
-          "id": "amaru",
-          "label": "Amaru",
+          "id": "mateo",
+          "label": "Mateo",
           "gender": "m",
-          "ref": "voices/amaru.wav"
+          "ref": "voices/mateo.wav"
         },
         {
-          "id": "rumi",
-          "label": "Rumi",
+          "id": "sebastian",
+          "label": "Sebastián",
           "gender": "m",
-          "ref": "voices/rumi.wav"
+          "ref": "voices/sebastian.wav"
         },
         {
-          "id": "wayna",
-          "label": "Wayna",
+          "id": "santiago",
+          "label": "Santiago",
           "gender": "m",
-          "ref": "voices/wayna.wav"
+          "ref": "voices/santiago.wav"
         },
         {
-          "id": "sinchi",
-          "label": "Sinchi",
+          "id": "thiago",
+          "label": "Thiago",
           "gender": "m",
-          "ref": "voices/sinchi.wav"
+          "ref": "voices/thiago.wav"
         },
         {
-          "id": "yachay",
-          "label": "Yachay",
+          "id": "matias",
+          "label": "Matías",
           "gender": "m",
-          "ref": "voices/yachay.wav"
+          "ref": "voices/matias.wav"
         },
         {
-          "id": "qori",
-          "label": "Qori",
+          "id": "lucas",
+          "label": "Lucas",
           "gender": "m",
-          "ref": "voices/qori.wav"
+          "ref": "voices/lucas.wav"
         },
         {
-          "id": "waman",
-          "label": "Waman",
+          "id": "diego",
+          "label": "Diego",
           "gender": "m",
-          "ref": "voices/waman.wav"
+          "ref": "voices/diego.wav"
         },
         {
-          "id": "puma",
-          "label": "Puma",
+          "id": "alejandro",
+          "label": "Alejandro",
           "gender": "m",
-          "ref": "voices/puma.wav"
+          "ref": "voices/alejandro.wav"
         },
         {
-          "id": "mayu",
-          "label": "Mayu",
+          "id": "daniel",
+          "label": "Daniel",
           "gender": "m",
-          "ref": "voices/mayu.wav"
+          "ref": "voices/daniel.wav"
         },
         {
           "id": "gabriel",
@@ -181,35 +181,35 @@
           "bytes": 125010
         },
         {
-          "name": "voices/illari.wav",
+          "name": "voices/camila.wav",
           "bytes": 250062
         },
         {
-          "name": "voices/chaska.wav",
+          "name": "voices/valentina.wav",
           "bytes": 333006
         },
         {
-          "name": "voices/killa.wav",
+          "name": "voices/luciana.wav",
           "bytes": 258126
         },
         {
-          "name": "voices/sisa.wav",
+          "name": "voices/isabella.wav",
           "bytes": 253518
         },
         {
-          "name": "voices/nina.wav",
+          "name": "voices/sofia.wav",
           "bytes": 353742
         },
         {
-          "name": "voices/sumaq.wav",
+          "name": "voices/ximena.wav",
           "bytes": 321486
         },
         {
-          "name": "voices/kusi.wav",
+          "name": "voices/renata.wav",
           "bytes": 240846
         },
         {
-          "name": "voices/tika.wav",
+          "name": "voices/daniela.wav",
           "bytes": 296142
         },
         {
@@ -217,43 +217,43 @@
           "bytes": 268494
         },
         {
-          "name": "voices/nicole.wav",
+          "name": "voices/fernanda.wav",
           "bytes": 275406
         },
         {
-          "name": "voices/amaru.wav",
+          "name": "voices/mateo.wav",
           "bytes": 361806
         },
         {
-          "name": "voices/rumi.wav",
+          "name": "voices/sebastian.wav",
           "bytes": 497742
         },
         {
-          "name": "voices/wayna.wav",
+          "name": "voices/santiago.wav",
           "bytes": 313422
         },
         {
-          "name": "voices/sinchi.wav",
+          "name": "voices/thiago.wav",
           "bytes": 345678
         },
         {
-          "name": "voices/yachay.wav",
+          "name": "voices/matias.wav",
           "bytes": 384846
         },
         {
-          "name": "voices/qori.wav",
+          "name": "voices/lucas.wav",
           "bytes": 306510
         },
         {
-          "name": "voices/waman.wav",
+          "name": "voices/diego.wav",
           "bytes": 334158
         },
         {
-          "name": "voices/puma.wav",
+          "name": "voices/alejandro.wav",
           "bytes": 262734
         },
         {
-          "name": "voices/mayu.wav",
+          "name": "voices/daniel.wav",
           "bytes": 351438
         },
         {

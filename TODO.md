@@ -155,23 +155,25 @@ bundle (`6fb64634…` / `5be2f278…`). So they are the converted `tokenizer.mod
 output, not reused from the reference bundle.
 
 ### 5. Voices (20 reference clips, zero-shot clone) — DONE
-Voice = a reference WAV clip, **not** a speaker id. The 20 shipped clips are
-`illari, chaska, killa, sisa, nina, sumaq, kusi, tika, valeria, nicole` (F) and
-`amaru, rumi, wayna, sinchi, yachay, qori, waman, puma, mayu, gabriel` (M).
-`assets/models/pocket-es/voices/*.wav` (24 kHz mono, ~5–10 s, 240–500 KB each)
-are the **raw human** Common Voice 17.0 Spanish (Andino-Pacífico) references
-(cloned from human audio, not the TTS demo). **User selection (2026-12-08):**
-F40,F39,F31,F28,F24,F18,F14,F11,F06,F05 + M50,M47,M46,M41,M36,M32,M26,M21,M16,
-M03 (labels = `cv_out/SELECTION.json`; resolved to raw stems via
-`cv_out/index.json`). Initial set had 3 duplicate speaker pairs
-(chaska=qantu F_39/F_09, killa=wayra F_30/F_03, amaru=anka M_48/M_14); the user
-replaced one member of each with **Valeria (F_08), Nicole (F_47), Gabriel
-(M_15)** from 10-per-group candidate batches (renders in `cv_new/`, labels in
-`candidate_names.json`). Final 20 = **20 distinct speakers, 10F/10M**. Full
-per-voice provenance (dataset pool stem + anonymous client id + truthful CV
-gender) is in `assets/licenses/voices-provenance.txt`. CC-NC voices (`cosette`,
-`jean`) are gone; no fabricated hints ship (`hint` optional, omitted). Rebuild:
-normalise each raw `cv_pool/<stem>.mp3` to 24 kHz mono WAV with ffmpeg.
+Voice = a reference WAV clip, **not** a speaker id. The 20 shipped clips have
+modern Hispanic first-name display names — `camila, valentina, luciana,
+isabella, sofia, ximena, renata, daniela, valeria, fernanda` (F) and `mateo,
+sebastian, santiago, thiago, matias, lucas, diego, alejandro, daniel, gabriel`
+(M). (Originally random Quechua names; renamed to modern Hispanic at the user's
+request — audio unchanged.) `assets/models/pocket-es/voices/*.wav` (24 kHz mono,
+~5–10 s, 240–500 KB each) are the **raw human** Common Voice 17.0 Spanish
+(Andino-Pacífico) references (cloned from human audio, not the TTS demo). **User
+selection (2026-12-08):** F40,F39,F31,F28,F24,F18,F14,F11,F06,F05 +
+M50,M47,M46,M41,M36,M32,M26,M21,M16,M03 (labels = `cv_out/SELECTION.json`;
+resolved to raw stems via `cv_out/index.json`). Initial set had 3 duplicate
+speaker pairs (F_39/F_09, F_30/F_03, M_48/M_14); the user replaced one member of
+each with **valeria (F_08), fernanda (F_47), gabriel (M_15)** from 10-per-group
+candidate batches (renders in `cv_new/`, labels in `candidate_names.json`).
+Final 20 = **20 distinct speakers, 10F/10M**. Full per-voice provenance (dataset
+pool stem + anonymous client id + truthful CV gender) is in
+`assets/licenses/voices-provenance.txt`. CC-NC voices (`cosette`, `jean`) are
+gone; no fabricated hints ship (`hint` optional, omitted). Rebuild: normalise
+each raw `cv_pool/<stem>.mp3` to 24 kHz mono WAV with ffmpeg.
 
 ### 6. Manifest
 Update `assets/models/manifest.json` pack `pocket-es`: fp32 filenames,
