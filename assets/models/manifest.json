@@ -12,7 +12,7 @@
         "es"
       ],
       "license": "CC-BY-4.0",
-      "bytes": 446026317,
+      "bytes": 445939917,
       "engine": "pocket",
       "provider": "cpu",
       "bundled": true,
@@ -73,22 +73,22 @@
           "ref": "voices/kusi.wav"
         },
         {
-          "id": "qantu",
-          "label": "Qantu",
-          "gender": "f",
-          "ref": "voices/qantu.wav"
-        },
-        {
           "id": "tika",
           "label": "Tika",
           "gender": "f",
           "ref": "voices/tika.wav"
         },
         {
-          "id": "wayra",
-          "label": "Wayra",
+          "id": "valeria",
+          "label": "Valeria",
           "gender": "f",
-          "ref": "voices/wayra.wav"
+          "ref": "voices/valeria.wav"
+        },
+        {
+          "id": "nicole",
+          "label": "Nicole",
+          "gender": "f",
+          "ref": "voices/nicole.wav"
         },
         {
           "id": "amaru",
@@ -139,16 +139,16 @@
           "ref": "voices/puma.wav"
         },
         {
-          "id": "anka",
-          "label": "Anka",
-          "gender": "m",
-          "ref": "voices/anka.wav"
-        },
-        {
           "id": "mayu",
           "label": "Mayu",
           "gender": "m",
           "ref": "voices/mayu.wav"
+        },
+        {
+          "id": "gabriel",
+          "label": "Gabriel",
+          "gender": "m",
+          "ref": "voices/gabriel.wav"
         }
       ],
       "files": [
@@ -209,16 +209,16 @@
           "bytes": 240846
         },
         {
-          "name": "voices/qantu.wav",
-          "bytes": 268494
-        },
-        {
           "name": "voices/tika.wav",
           "bytes": 296142
         },
         {
-          "name": "voices/wayra.wav",
-          "bytes": 328398
+          "name": "voices/valeria.wav",
+          "bytes": 268494
+        },
+        {
+          "name": "voices/nicole.wav",
+          "bytes": 275406
         },
         {
           "name": "voices/amaru.wav",
@@ -253,12 +253,12 @@
           "bytes": 262734
         },
         {
-          "name": "voices/anka.wav",
-          "bytes": 296142
-        },
-        {
           "name": "voices/mayu.wav",
           "bytes": 351438
+        },
+        {
+          "name": "voices/gabriel.wav",
+          "bytes": 262734
         }
       ],
       "required": true

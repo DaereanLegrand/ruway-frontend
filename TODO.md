@@ -156,26 +156,27 @@ output, not reused from the reference bundle.
 
 ### 5. Voices (20 reference clips, zero-shot clone) — DONE
 Voice = a reference WAV clip, **not** a speaker id. The 20 shipped clips are
-`illari, chaska, killa, sisa, nina, sumaq, kusi, qantu, tika, wayra` (F) and
-`amaru, rumi, wayna, sinchi, yachay, qori, waman, puma, anka, mayu` (M) —
-random uncommon Quechua/Peruvian names. `assets/models/pocket-es/voices/*.wav`
-(24 kHz mono, ~5–10 s, 240–500 KB each) are the **raw human** Common Voice
-17.0 Spanish (Andino-Pacífico) references (cloned from human audio, not the TTS
-demo). **User selection (2026-12-08):** F40,F39,F31,F28,F24,F18,F14,F11,F06,F05
-+ M50,M47,M46,M41,M36,M32,M26,M21,M16,M03 (labels = `cv_out/SELECTION.json`;
-resolved to raw stems via `cv_out/index.json`). Full per-voice provenance
-(dataset pool stem + anonymous client id + truthful CV gender) is recorded in
-`assets/licenses/voices-provenance.txt`. CC-NC voices (`cosette`, `jean`) are
-gone; no fabricated hints ship (`hint` is optional, omitted here). Rebuild:
+`illari, chaska, killa, sisa, nina, sumaq, kusi, tika, valeria, nicole` (F) and
+`amaru, rumi, wayna, sinchi, yachay, qori, waman, puma, mayu, gabriel` (M).
+`assets/models/pocket-es/voices/*.wav` (24 kHz mono, ~5–10 s, 240–500 KB each)
+are the **raw human** Common Voice 17.0 Spanish (Andino-Pacífico) references
+(cloned from human audio, not the TTS demo). **User selection (2026-12-08):**
+F40,F39,F31,F28,F24,F18,F14,F11,F06,F05 + M50,M47,M46,M41,M36,M32,M26,M21,M16,
+M03 (labels = `cv_out/SELECTION.json`; resolved to raw stems via
+`cv_out/index.json`). Initial set had 3 duplicate speaker pairs
+(chaska=qantu F_39/F_09, killa=wayra F_30/F_03, amaru=anka M_48/M_14); the user
+replaced one member of each with **Valeria (F_08), Nicole (F_47), Gabriel
+(M_15)** from 10-per-group candidate batches (renders in `cv_new/`, labels in
+`candidate_names.json`). Final 20 = **20 distinct speakers, 10F/10M**. Full
+per-voice provenance (dataset pool stem + anonymous client id + truthful CV
+gender) is in `assets/licenses/voices-provenance.txt`. CC-NC voices (`cosette`,
+`jean`) are gone; no fabricated hints ship (`hint` optional, omitted). Rebuild:
 normalise each raw `cv_pool/<stem>.mp3` to 24 kHz mono WAV with ffmpeg.
-
-Known caveat: three client ids repeat within the set (F_39/F_09, F_30/F_03,
-M_48/M_14) — same volunteers picked twice; kept as the user chose them.
 
 ### 6. Manifest
 Update `assets/models/manifest.json` pack `pocket-es`: fp32 filenames,
 `bytes` total, and one `files[]` entry (name+bytes) per shipped file. Current
-manifest reflects fp32 + the 20 voices (`bytes` = 446,026,317, 27 files, 20
+manifest reflects fp32 + the 20 distinct voices (`bytes` = 445,939,917, 27 files, 20
 voices). Keep in sync if you swap voices or re-patch graphs, and regenerate
 `checksums.sha256`.
 
