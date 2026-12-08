@@ -14,7 +14,7 @@ class VoiceOption {
     required this.id,
     required this.label,
     required this.gender,
-    required this.hint,
+    this.hint,
     this.reference,
     this.sid = 0,
     this.absolute = false,
@@ -26,8 +26,9 @@ class VoiceOption {
   /// "f" or "m".
   final String gender;
 
-  /// A short character note ("cálida", "teatral").
-  final String hint;
+  /// An optional short character note ("cálida", "teatral"). Omitted when the
+  /// pack has no truthful note for the voice — never fabricate one.
+  final String? hint;
 
   /// Reference WAV for cloning-style engines (pocket). Relative to the pack
   /// directory for a bundled voice; an absolute path for a user-cloned voice
@@ -45,7 +46,7 @@ class VoiceOption {
     'id': id,
     'label': label,
     'gender': gender,
-    'hint': hint,
+    if (hint != null) 'hint': hint,
     if (reference != null) 'ref': reference,
     if (absolute) 'absolute': true,
     if (sid != 0) 'sid': sid,
@@ -55,7 +56,7 @@ class VoiceOption {
     id: json['id']! as String,
     label: json['label']! as String,
     gender: json['gender']! as String,
-    hint: json['hint']! as String,
+    hint: json['hint'] as String?,
     reference: json['ref'] as String?,
     absolute: (json['absolute'] as bool?) ?? false,
     sid: (json['sid'] as int?) ?? 0,

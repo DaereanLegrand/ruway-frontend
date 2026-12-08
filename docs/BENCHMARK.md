@@ -10,7 +10,7 @@ Source: `tools/bench/velvet-spike/REPORT.md`. sherpa-onnx 2.0.3 (Python),
 
 | variant | size (5 graphs) | load | RTF | mean CER |
 |---|---|---|---|---|
-| **fp32 (shipped)** | **441 MB** | 0.55 s | 0.26 | 0.02 |
+| **fp32 (shipped)** | **446 MB** | 0.55 s | 0.26 | 0.02 |
 | **prebuilt int8** | **158 MB** | 0.31 s | 0.21 | **0.013** |
 | dynamic int8 | 135 MB | 0.30 s | 0.22 | 0.024 |
 | 4-bit (NBits) | 99 MB | 0.37 s | 0.24 | **0.529 — rejected** |

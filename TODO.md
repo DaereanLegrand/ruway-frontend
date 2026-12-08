@@ -5,8 +5,7 @@ This file is the handoff from the 2026-12-08 session, later completed in build
 mode: the grey-rectangle fix and the feature body **were committed**, and the
 git strategy was settled as **recipe-only, never binary blobs** (the 421 MB fp32
 pack stays out of git; see "Model packaging / git" for the recipe to recreate
-it). Only the Spanish voice-set swap (item 3) and store readiness (item 5)
-remain open.
+it). Only store readiness (item 5) remains open.
 
 ## Session outcome (2026-12-08)
 
@@ -155,25 +154,30 @@ shipped files are byte-identical to `tools/bench/velvet-spike/bundle_es/`
 bundle (`6fb64634…` / `5be2f278…`). So they are the converted `tokenizer.model`
 output, not reused from the reference bundle.
 
-### 5. Voices (8 reference clips, zero-shot clone)
-Voice = a reference WAV clip, **not** a speaker id. The 8 shipped clips
-(`alba, azelma, cosette, eponine, fantine, javert, jean, marius`) are the
-bundled preset names; `assets/models/pocket-es/voices/*.wav` (24 kHz mono,
-130–192 KB each) were rendered with `render_voices.py` or
-`make_voices_and_render.py`. **Open item (deferred — awaiting user IDs):** the
-shipping Spanish voice set is to be chosen from **50 M + 50 F Andino-Pacífico
-Common Voice fp32 renders** (IDs M00–M51, F00–F49) rendered to
-`cv_out/*__fp32.wav` and sent to Telegram. When the user sends the IDs: drop the
-chosen clips into `voices/`, keep **truthful gender labels from CV metadata**,
-and **remove CC-NC voices** (`cosette`, `jean` were flagged CC-NC) plus any
-fabricated gender/hint labels. Update `manifest.json`, `checksums.sha256` and
-the byte totals when the clips change.
+### 5. Voices (20 reference clips, zero-shot clone) — DONE
+Voice = a reference WAV clip, **not** a speaker id. The 20 shipped clips are
+`illari, chaska, killa, sisa, nina, sumaq, kusi, qantu, tika, wayra` (F) and
+`amaru, rumi, wayna, sinchi, yachay, qori, waman, puma, anka, mayu` (M) —
+random uncommon Quechua/Peruvian names. `assets/models/pocket-es/voices/*.wav`
+(24 kHz mono, ~5–10 s, 240–500 KB each) are the **raw human** Common Voice
+17.0 Spanish (Andino-Pacífico) references (cloned from human audio, not the TTS
+demo). **User selection (2026-12-08):** F40,F39,F31,F28,F24,F18,F14,F11,F06,F05
++ M50,M47,M46,M41,M36,M32,M26,M21,M16,M03 (labels = `cv_out/SELECTION.json`;
+resolved to raw stems via `cv_out/index.json`). Full per-voice provenance
+(dataset pool stem + anonymous client id + truthful CV gender) is recorded in
+`assets/licenses/voices-provenance.txt`. CC-NC voices (`cosette`, `jean`) are
+gone; no fabricated hints ship (`hint` is optional, omitted here). Rebuild:
+normalise each raw `cv_pool/<stem>.mp3` to 24 kHz mono WAV with ffmpeg.
+
+Known caveat: three client ids repeat within the set (F_39/F_09, F_30/F_03,
+M_48/M_14) — same volunteers picked twice; kept as the user chose them.
 
 ### 6. Manifest
 Update `assets/models/manifest.json` pack `pocket-es`: fp32 filenames,
 `bytes` total, and one `files[]` entry (name+bytes) per shipped file. Current
-manifest already reflects fp32 (see `bytes`/`files` above) — keep in sync if you
-swap voices or re-patch graphs.
+manifest reflects fp32 + the 20 voices (`bytes` = 446,026,317, 27 files, 20
+voices). Keep in sync if you swap voices or re-patch graphs, and regenerate
+`checksums.sha256`.
 
 ### 7. Verify
 ```
@@ -191,9 +195,9 @@ Reference numbers (`REPORT.md`): fp32 ~460 MB/RTF 0.26/CER 0.02; int8
 ## Open items for next session
 1. ~~Decide the fp32 git strategy~~ — **DONE**: recipe-only, no blobs in git.
 2. ~~Verify tokenizer provenance~~ — **DONE**: byte-identical to `bundle_es/`.
-3. **Spanish voice set** (deferred): awaiting the user's M00–M51 / F00–F49
-   selection, then wire into `assets/models/pocket-es/voices/`, truthful gender
-   labels, drop CC-NC.
+3. ~~Spanish voice set~~ — **DONE**: 20 raw Common Voice 17.0 (Andino-Pacífico)
+   clips wired in with uncommon Peruvian names, truthful gender, CC-NC dropped;
+   provenance in `assets/licenses/voices-provenance.txt`.
 4. ~~Commit the grey-rectangle fix + feature body~~ — done this session (see
    `git log`). Keep `make secrets` green before each commit.
 5. **Store readiness** (unchanged from prior sessions): prod/Open-Testing push

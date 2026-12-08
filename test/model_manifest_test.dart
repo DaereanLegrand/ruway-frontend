@@ -17,10 +17,10 @@ void main() {
     expect(pack.provider, isNotEmpty);
     expect(pack.pocket, isNotNull);
     expect(pack.pocket!.lmFlow, endsWith('.onnx'));
-    expect(pack.voices.length, 8);
+    expect(pack.voices.length, 20);
     // Voices are reference clips, not speaker ids.
     expect(pack.voices.every((v) => v.reference != null), isTrue);
-    expect(pack.voices.map((v) => v.id).toSet().length, 8);
+    expect(pack.voices.map((v) => v.id).toSet().length, 20);
     // Both genders are offered (the Personajes sheet splits on this).
     expect(pack.voices.any((v) => v.gender == 'f'), isTrue);
     expect(pack.voices.any((v) => v.gender == 'm'), isTrue);

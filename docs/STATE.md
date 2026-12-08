@@ -16,15 +16,19 @@ synthesis runs entirely on the phone — no backend, no account, no upload.
 ## Speech
 
 - **Voice only.** Pocket TTS `spanish` (kyutai, fp32 ONNX) via sherpa-onnx
-  `OfflineTts`'s `pocket` engine (≈441 MB). It **ships bundled** in the app
+  `OfflineTts`'s `pocket` engine (≈446 MB). It **ships bundled** in the app
   (`assets/models/pocket-es/`), materialized into ApplicationSupport on first
   run — no download, no network. The binary weights are **not** in git (GitHub
   100 MB cap, no LFS): the repo keeps the manifest + `checksums.sha256` + the
   recipe, and the pack ships only in the build artifact.
-- **Voices are reference clips, not ids.** The 8 shipped voices (`alba`,
-  `azelma`, `cosette`, `eponine`, `fantine`, `javert`, `jean`, `marius`) are
-  short WAVs the engine clones from via `referenceAudio`; a cast voice is a
-  `TtsVoice` carrying that clip.
+- **Voices are reference clips, not ids.** The 20 shipped voices (`illari`,
+  `chaska`, `killa`, `sisa`, `nina`, `sumaq`, `kusi`, `qantu`, `tika`,
+  `wayra`, `amaru`, `rumi`, `wayna`, `sinchi`, `yachay`, `qori`, `waman`,
+  `puma`, `anka`, `mayu`) are short human WAVs the engine clones from via
+  `referenceAudio`; a cast voice is a `TtsVoice` carrying that clip. They are
+  CC0 Mozilla Common Voice 17.0 Spanish (Andino-Pacífico) volunteers, picked
+  from TTS auditions; per-voice provenance is in
+  `assets/licenses/voices-provenance.txt`. No fabricated character hints ship.
 - **Users create voices.** In Personajes → **Crear una voz**: name it, pick a
   gender, then **record** (mic) or **import** an audio file. The clip is
   normalised to 24 kHz mono WAV (`VoiceCloner`, decoded by the OS through

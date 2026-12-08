@@ -30,7 +30,7 @@ Ruway has no backend yet; the vocabulary is in place so one drops in unchanged
 
 | Part | Model | Params | Size |
 |---|---|---|---|
-| Voice | Pocket TTS `es` fp32 (sherpa-onnx) | ≈6 M | ~441 MB |
+| Voice | Pocket TTS `es` fp32 (sherpa-onnx) | ≈6 M | ~446 MB |
 
 The pack ships **bundled** in the app (`assets/models/pocket-es/`), materialized
 into ApplicationSupport on first run — no download, no network. The binary

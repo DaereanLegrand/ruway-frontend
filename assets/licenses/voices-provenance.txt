@@ -1,0 +1,46 @@
+Ruway pocket-es — bundled voice reference clips
+================================================
+
+These 20 voices are zero-shot cloning references: short human speech
+clips the pocket TTS engine clones from at synthesis time. They are NOT
+in git (binary .wav); this file records where each was obtained so the
+pack can be rebuilt. Rebuild: normalise each source clip to 24 kHz mono
+16-bit WAV with ffmpeg (see TODO.md §RECIPE / §5).
+
+Source dataset: Common Voice 17.0, Spanish (es), train split,
+Andino-Pacífico accent subset, via the fixie-ai mirror on Hugging Face:
+  https://huggingface.co/datasets/fixie-ai/common_voice_17_0
+  parquet: api/datasets/fixie-ai/common_voice_17_0/parquet/es/train/<shard>.parquet
+License: CC0-1.0 (Mozilla Common Voice). Voice = consenting volunteer.
+
+Selection: user-picked from TTS auditions of the M00–M51 / F00–F49
+renders (cv_out/SELECTION.json). Each shipped clip is the RAW human
+source (cv_pool/<stem>.mp3), not the TTS demo, so cloning adds no
+synthetic artifact. `stem` is the dataset pool id; `client` is the
+anonymous speaker/client id from the CV metadata (truthful gender).
+
+voice      gender  pool stem  client id      accent
+illari     f       F_40       70b88c293afa   Andino-Pacífico: Colombia, Perú, Ecuador, oeste de Bolivia y Venezuela andina
+chaska     f       F_39       d078cab6384e   Andino-Pacífico: Colombia, Perú, Ecuador, oeste de Bolivia y Venezuela andina
+killa      f       F_30       8e967b9b3085   Andino-Pacífico: Colombia, Perú, Ecuador, oeste de Bolivia y Venezuela andina
+sisa       f       F_27       28f038c209a8   Andino-Pacífico: Colombia, Perú, Ecuador, oeste de Bolivia y Venezuela andina
+nina       f       F_23       8d2fd7d90078   Andino-Pacífico: Colombia, Perú, Ecuador, oeste de Bolivia y Venezuela andina
+sumaq      f       F_17       4fb3f1facfb5   Andino-Pacífico: Colombia, Perú, Ecuador, oeste de Bolivia y Venezuela andina
+kusi       f       F_12       d2b3270e23c0   Andino-Pacífico: Colombia, Perú, Ecuador, oeste de Bolivia y Venezuela andina
+qantu      f       F_09       d078cab6384e   Andino-Pacífico: Colombia, Perú, Ecuador, oeste de Bolivia y Venezuela andina
+tika       f       F_04       fe61640f9858   Andino-Pacífico: Colombia, Perú, Ecuador, oeste de Bolivia y Venezuela andina
+wayra      f       F_03       8e967b9b3085   Andino-Pacífico: Colombia, Perú, Ecuador, oeste de Bolivia y Venezuela andina
+amaru      m       M_48       5ae36b8d97c2   Andino-Pacífico: Colombia, Perú, Ecuador, oeste de Bolivia y Venezuela andina
+rumi       m       M_45       27b68afa1903   Andino-Pacífico: Colombia, Perú, Ecuador, oeste de Bolivia y Venezuela andina
+wayna      m       M_44       69cf99b2cfb8   Andino-Pacífico: Colombia, Perú, Ecuador, oeste de Bolivia y Venezuela andina
+sinchi     m       M_39       380963884ab9   Andino-Pacífico: Colombia, Perú, Ecuador, oeste de Bolivia y Venezuela andina
+yachay     m       M_34       e23c72d9a2b0   Andino-Pacífico: Colombia, Perú, Ecuador, oeste de Bolivia y Venezuela andina
+qori       m       M_30       6f576a5bbb97   Andino-Pacífico: Colombia, Perú, Ecuador, oeste de Bolivia y Venezuela andina
+waman      m       M_24       34825fd7ad0a   Andino-Pacífico: Colombia, Perú, Ecuador, oeste de Bolivia y Venezuela andina
+puma       m       M_19       bfbbb7c8cb72   Andino-Pacífico: Colombia, Perú, Ecuador, oeste de Bolivia y Venezuela andina
+anka       m       M_14       5ae36b8d97c2   Andino-Pacífico: Colombia, Perú, Ecuador, oeste de Bolivia y Venezuela andina
+mayu       m       M_00       0e374746677e   Andino-Pacífico: Colombia, Perú, Ecuador, oeste de Bolivia y Venezuela andina
+
+Gender is taken verbatim from the Common Voice metadata
+(F-pool = female_feminine, M-pool = male_masculine). No hint/character
+labels are shipped — none are known, so none are fabricated.

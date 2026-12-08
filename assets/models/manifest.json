@@ -1,18 +1,18 @@
 {
   "schema": 2,
-  "updated": "2026-12-07",
+  "updated": "2026-12-08",
   "packs": [
     {
       "id": "pocket-es",
       "kind": "tts",
       "title": "Pocket TTS",
-      "subtitle": "Voz natural en español, 8 timbres y clonación",
+      "subtitle": "Voz natural en español, 20 timbres y clonación",
       "params": "≈6 M",
       "languages": [
         "es"
       ],
       "license": "CC-BY-4.0",
-      "bytes": 440943253,
+      "bytes": 446026317,
       "engine": "pocket",
       "provider": "cpu",
       "bundled": true,
@@ -31,60 +31,124 @@
       },
       "voices": [
         {
-          "id": "alba",
-          "label": "Alba",
+          "id": "illari",
+          "label": "Illari",
           "gender": "f",
-          "hint": "cálida",
-          "ref": "voices/alba.wav"
+          "ref": "voices/illari.wav"
         },
         {
-          "id": "azelma",
-          "label": "Azelma",
+          "id": "chaska",
+          "label": "Chaska",
           "gender": "f",
-          "hint": "clara",
-          "ref": "voices/azelma.wav"
+          "ref": "voices/chaska.wav"
         },
         {
-          "id": "cosette",
-          "label": "Cosette",
+          "id": "killa",
+          "label": "Killa",
           "gender": "f",
-          "hint": "dulce",
-          "ref": "voices/cosette.wav"
+          "ref": "voices/killa.wav"
         },
         {
-          "id": "eponine",
-          "label": "Eponine",
+          "id": "sisa",
+          "label": "Sisa",
           "gender": "f",
-          "hint": "joven",
-          "ref": "voices/eponine.wav"
+          "ref": "voices/sisa.wav"
         },
         {
-          "id": "fantine",
-          "label": "Fantine",
+          "id": "nina",
+          "label": "Nina",
           "gender": "f",
-          "hint": "seria",
-          "ref": "voices/fantine.wav"
+          "ref": "voices/nina.wav"
         },
         {
-          "id": "javert",
-          "label": "Javert",
+          "id": "sumaq",
+          "label": "Sumaq",
+          "gender": "f",
+          "ref": "voices/sumaq.wav"
+        },
+        {
+          "id": "kusi",
+          "label": "Kusi",
+          "gender": "f",
+          "ref": "voices/kusi.wav"
+        },
+        {
+          "id": "qantu",
+          "label": "Qantu",
+          "gender": "f",
+          "ref": "voices/qantu.wav"
+        },
+        {
+          "id": "tika",
+          "label": "Tika",
+          "gender": "f",
+          "ref": "voices/tika.wav"
+        },
+        {
+          "id": "wayra",
+          "label": "Wayra",
+          "gender": "f",
+          "ref": "voices/wayra.wav"
+        },
+        {
+          "id": "amaru",
+          "label": "Amaru",
           "gender": "m",
-          "hint": "grave",
-          "ref": "voices/javert.wav"
+          "ref": "voices/amaru.wav"
         },
         {
-          "id": "jean",
-          "label": "Jean",
+          "id": "rumi",
+          "label": "Rumi",
           "gender": "m",
-          "hint": "serena",
-          "ref": "voices/jean.wav"
+          "ref": "voices/rumi.wav"
         },
         {
-          "id": "marius",
-          "label": "Marius",
+          "id": "wayna",
+          "label": "Wayna",
           "gender": "m",
-          "hint": "joven",
-          "ref": "voices/marius.wav"
+          "ref": "voices/wayna.wav"
+        },
+        {
+          "id": "sinchi",
+          "label": "Sinchi",
+          "gender": "m",
+          "ref": "voices/sinchi.wav"
+        },
+        {
+          "id": "yachay",
+          "label": "Yachay",
+          "gender": "m",
+          "ref": "voices/yachay.wav"
+        },
+        {
+          "id": "qori",
+          "label": "Qori",
+          "gender": "m",
+          "ref": "voices/qori.wav"
+        },
+        {
+          "id": "waman",
+          "label": "Waman",
+          "gender": "m",
+          "ref": "voices/waman.wav"
+        },
+        {
+          "id": "puma",
+          "label": "Puma",
+          "gender": "m",
+          "ref": "voices/puma.wav"
+        },
+        {
+          "id": "anka",
+          "label": "Anka",
+          "gender": "m",
+          "ref": "voices/anka.wav"
+        },
+        {
+          "id": "mayu",
+          "label": "Mayu",
+          "gender": "m",
+          "ref": "voices/mayu.wav"
         }
       ],
       "files": [
@@ -117,36 +181,84 @@
           "bytes": 125010
         },
         {
-          "name": "voices/alba.wav",
-          "bytes": 149804
+          "name": "voices/illari.wav",
+          "bytes": 250062
         },
         {
-          "name": "voices/azelma.wav",
-          "bytes": 149804
+          "name": "voices/chaska.wav",
+          "bytes": 333006
         },
         {
-          "name": "voices/cosette.wav",
-          "bytes": 161324
+          "name": "voices/killa.wav",
+          "bytes": 258126
         },
         {
-          "name": "voices/eponine.wav",
-          "bytes": 161324
+          "name": "voices/sisa.wav",
+          "bytes": 253518
         },
         {
-          "name": "voices/fantine.wav",
-          "bytes": 142124
+          "name": "voices/nina.wav",
+          "bytes": 353742
         },
         {
-          "name": "voices/javert.wav",
-          "bytes": 192044
+          "name": "voices/sumaq.wav",
+          "bytes": 321486
         },
         {
-          "name": "voices/jean.wav",
-          "bytes": 188204
+          "name": "voices/kusi.wav",
+          "bytes": 240846
         },
         {
-          "name": "voices/marius.wav",
-          "bytes": 130604
+          "name": "voices/qantu.wav",
+          "bytes": 268494
+        },
+        {
+          "name": "voices/tika.wav",
+          "bytes": 296142
+        },
+        {
+          "name": "voices/wayra.wav",
+          "bytes": 328398
+        },
+        {
+          "name": "voices/amaru.wav",
+          "bytes": 361806
+        },
+        {
+          "name": "voices/rumi.wav",
+          "bytes": 497742
+        },
+        {
+          "name": "voices/wayna.wav",
+          "bytes": 313422
+        },
+        {
+          "name": "voices/sinchi.wav",
+          "bytes": 345678
+        },
+        {
+          "name": "voices/yachay.wav",
+          "bytes": 384846
+        },
+        {
+          "name": "voices/qori.wav",
+          "bytes": 306510
+        },
+        {
+          "name": "voices/waman.wav",
+          "bytes": 334158
+        },
+        {
+          "name": "voices/puma.wav",
+          "bytes": 262734
+        },
+        {
+          "name": "voices/anka.wav",
+          "bytes": 296142
+        },
+        {
+          "name": "voices/mayu.wav",
+          "bytes": 351438
         }
       ],
       "required": true

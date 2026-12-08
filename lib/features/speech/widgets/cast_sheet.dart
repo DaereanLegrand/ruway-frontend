@@ -314,7 +314,7 @@ class _CharacterTile extends ConsumerWidget {
                           Text(
                             current == null
                                 ? 'Sin voz asignada'
-                                : '${current.label} · ${current.hint}',
+                                : voiceSubtitle(current.label, current.hint),
                             style: AppTypography.bodySmall.copyWith(
                               color: AppColors.muted,
                             ),
@@ -492,7 +492,7 @@ class _VoiceRow extends ConsumerWidget {
             const SizedBox(width: 6),
             Expanded(
               child: Text(
-                '${voice.label} · ${voice.hint}',
+                voiceSubtitle(voice.label, voice.hint),
                 style: AppTypography.bodyMedium.copyWith(
                   color: selected ? color : AppColors.parchment,
                   fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
@@ -513,3 +513,8 @@ class _VoiceRow extends ConsumerWidget {
     );
   }
 }
+
+/// A voice's display subtitle: "Label · hint" when the pack has a truthful
+/// hint, or just "Label" otherwise (hints are never fabricated).
+String voiceSubtitle(String label, String? hint) =>
+    hint == null || hint.isEmpty ? label : '$label · $hint';

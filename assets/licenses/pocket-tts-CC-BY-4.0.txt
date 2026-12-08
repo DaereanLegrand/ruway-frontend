@@ -13,12 +13,14 @@ Changes made for Ruway:
   - Packaged the kyutai Pocket TTS `spanish` checkpoint as fp32 ONNX.
   - Baked the "BOS before voice" conditioning frame into encoder.onnx so the
     stock sherpa-onnx pocket runtime produces correctly terminated audio.
-  - Bundled the eight preset voice reference clips (alba, azelma, cosette,
-    eponine, fantine, javert, jean, marius).
+  - Bundled 20 voice reference clips cloned from consenting Mozilla Common
+    Voice 17.0 Spanish (Andino-Pacífico) volunteers (CC0-1.0). Per-voice
+    provenance (dataset pool stem + anonymous client id) is recorded in
+    `voices-provenance.txt`.
 
-Attribution: This app uses Pocket TTS by Kyutai (CC BY 4.0). The eight voices
-are zero-shot clones from reference recordings shipped with the model. All
-speech is generated on-device; no audio leaves the phone.
+Attribution: This app uses Pocket TTS by Kyutai (CC BY 4.0). The 20 voices are
+zero-shot clones from CC0 Common Voice reference recordings. All speech is
+generated on-device; no audio leaves the phone.
 
 Full license: https://creativecommons.org/licenses/by/4.0/legalcode
 
