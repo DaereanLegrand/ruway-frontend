@@ -78,23 +78,29 @@ should print `com.qallariy.ruway`; if empty, insert it.)
 ### ~~A. Fix the `raway`→`ruway` vault path~~ — DONE (see above).
 
 ### A2. Confirm `qallariy/ruway/public/apple-bundle-id` = `com.qallariy.ruway`
-(If it was never stored under `ruway/`, the broker apple arm needs it.)
+The signing-only `fetch ruway apple` arm **emits** this vault entry (no hardcoded
+const), so it must exist under `ruway/`: `pass show qallariy/ruway/public/apple-bundle-id`.
 
-### B. Broker `fetch ruway apple|android` arm (blocking for `make deploy`)
-`make deploy` → `release-secrets.sh fetch apple|android` → `fetch ruway …`,
-which does not exist (only `samay hakuy admin`). In
-`Admin/infra/tools/vault/qallariy-vault-general`:
-1. Add `ruway` to `APP_ALLOWLIST`.
-2. Add a **signing-only** `"fetch ruway apple")` and `"fetch ruway android")` arm:
-   - apple: `apple-bundle-id` (const `com.qallariy.ruway`),
-     `provisioning-profile.mobileprovision.b64`,
-     `adhoc-provisioning-profile.mobileprovision.b64`, `apple-team-id`,
-     `asc-key-id`, `asc-issuer-id`, `asc-api-key.p8`,
-     `distribution-cert.p12` + `-password` — **no** supabase/oauth/firebase.
-   - android: `keystore-alias`, `keystore-password`, `key-password`,
-     `upload-keystore.jks.b64`, `play-upload-service-account.json` — no supabase.
-3. `manifest/ruway-prod.tsv` + a `ruway` entrypoint in `install.sh`.
-4. On the vault host: `cd ~/qallariy-vault-brokers && git pull && bash install.sh`.
+### B. Broker `fetch ruway apple|android` arm — DONE in repo (vault install pending)
+`Admin/infra/tools/vault/qallariy-vault-general` now has `ruway` in
+`APP_ALLOWLIST` and an explicit `NO_BACKEND_APPS="ruway"`. The `"fetch apple")`
+and `"fetch android")` arms branch on `is_no_backend` and serve signing material
+**only** (no supabase/oauth/firebase):
+- apple: `apple-bundle-id` (vault entry), team-id, asc-key-id, issuer,
+  `asc-api-key.p8`, `distribution-cert.p12`+password, both provisioning profiles.
+- android: keystore-alias/password/key-password, `upload-keystore.jks`,
+  `play-upload-service-account.json`, minimal `keystore.properties`.
+No manifest/entrypoint is needed (router serves it; manifests are for server
+secrets only).
+
+`release-secrets.sh` no longer defaults the app and now requires an explicit
+`VAULT_APP` **and** `BACKEND` (`true|false`). Ruway's Makefile exports
+`VAULT_APP := ruway`, `BACKEND := false`; Samay/Hakuy export
+`VAULT_APP := samay|hakuy`, `BACKEND := true`. With `BACKEND=false` the tool
+skips the Supabase/OAuth/Firebase checks and writes an empty `dart_defines.env`.
+
+Still to do ON THE VAULT HOST (human): `cd ~/qallariy-vault-brokers && git pull
+&& bash install.sh`.
 
 ### C. Android signing entries (missing)
 Generate the upload keystore + store the Play SA, on the vault host (`vault`),
@@ -132,8 +138,9 @@ ssh -T vault@laptop-local 'fetch ruway android' | base64 -D | tar -tf -
   console before API/CI uploads work.
 
 ### F. Publish tracks (after A–E)
+The Makefile exports `VAULT_APP=ruway`/`BACKEND=false`, so no prefix is needed:
 ```
-make deploy ENV=prod TARGET=ios     TRACK=external     # Open Testing (TestFlight)
+make deploy ENV=prod TARGET=ios     TRACK=external TESTFLIGHT_EXTERNAL_GROUPS=<group>  # TestFlight
 make deploy ENV=prod TARGET=android TRACK=beta         # Play open testing
 make deploy ENV=prod TARGET=ios     TRACK=prod         # App Store
 make deploy ENV=prod TARGET=android TRACK=production   # Play production
@@ -151,9 +158,11 @@ For app `<app>` / bundle `com.qallariy.<app>`:
 3. Store the `~/Downloads` profiles under `qallariy/<app>/signing/apple/`
    (exact app name — no typos).
 4. Android keystore + Play SA under `qallariy/<app>/signing/android/` (§C).
-5. Broker: add `<app>` to `APP_ALLOWLIST` + signing-only
-   `fetch <app> apple|android` arm + `manifest/<app>-prod.tsv` + entrypoint;
-   `bash install.sh` on the vault host.
+5. Broker: add `<app>` to `APP_ALLOWLIST`; for a backend-less app also add it to
+   `NO_BACKEND_APPS` (the `fetch <app> apple|android` arms then go signing-only).
+   No manifest/entrypoint is needed for a signing-only app. `bash install.sh` on
+   the vault host. In the app Makefile set `VAULT_APP := <app>` and
+   `BACKEND := true|false` (both required; `release-secrets.sh` fails closed).
 6. Dashboard content (§E), then `make deploy … TRACK=…` (§F).
 
 ## Do NOT

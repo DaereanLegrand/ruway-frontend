@@ -13,6 +13,12 @@ $(error TESTING is not an input; use ENV=testing-local)
 endif
 
 APP_NAME := ruway
+# Vault identity — explicit, never defaulted. `release-secrets.sh` fails closed
+# if either is unset, so a deploy can never silently fetch another app's
+# material. BACKEND=false: Ruway ships no Supabase/OAuth/Firebase secrets.
+VAULT_APP := ruway
+BACKEND   := false
+export VAULT_APP BACKEND
 # Single environment selector — the ONLY environment flag. Values:
 #   testing-local — local Docker stack (dev signing, needs JWT_SECRET)
 #   testing       — testing stack (ruway-api-testing); store-grade when the
