@@ -78,24 +78,22 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                   ),
                 ),
                 const SizedBox(height: 20),
-                Row(
-                  children: [
-                    Text(
-                      'Tus obras:',
-                      style: AppTypography.displaySmall.copyWith(
-                        color: AppColors.parchment,
-                      ),
-                    ),
-                    const Spacer(),
-                    IconButton(
-                      tooltip: 'Nueva obra',
-                      onPressed: tlog('library.newPlay', _createPlay),
-                      icon: const Icon(Icons.add_rounded),
-                      color: AppColors.parchment,
-                    ),
-                  ],
+                Text(
+                  'Tus obras:',
+                  style: AppTypography.displaySmall.copyWith(
+                    color: AppColors.parchment,
+                  ),
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: tlog('library.newPlay', _createPlay),
+                    icon: const Icon(Icons.add_rounded, size: 20),
+                    label: const Text('Nueva obra'),
+                  ),
+                ),
+                const SizedBox(height: 12),
                 library.when(
                   loading: () => const Padding(
                     padding: EdgeInsets.symmetric(vertical: 40),
@@ -292,7 +290,7 @@ class _EmptyLibrary extends StatelessWidget {
           ),
           const SizedBox(height: 10),
           Text(
-            "Añade una obra para comenzar, toca el '+'.",
+            'Añade una obra para comenzar, toca «Nueva obra».',
             textAlign: TextAlign.center,
             style: AppTypography.bodyMedium.copyWith(color: AppColors.muted),
           ),

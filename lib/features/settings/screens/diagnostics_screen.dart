@@ -7,6 +7,8 @@ import '../../../core/debug/log.dart';
 import '../../../core/design_tokens/app_colors.dart';
 import '../../../core/design_tokens/app_sizes.dart';
 import '../../../core/design_tokens/app_typography.dart';
+import '../../../shared/ornaments/theatre_ornaments.dart';
+import '../../../shared/widgets/app_header.dart';
 import '../../models/model_downloader.dart';
 import '../../models/model_manifest.dart';
 import '../../models/providers/models_provider.dart';
@@ -71,26 +73,38 @@ class _DiagnosticsScreenState extends ConsumerState<DiagnosticsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Diagnóstico'),
-        actions: [
-          IconButton(
-            tooltip: 'Actualizar',
-            onPressed: tlog('diagnostics.refresh', _load),
-            icon: const Icon(Icons.refresh_rounded),
+      body: Stack(
+        children: [
+          const TopCurtain(),
+          AppHeaderBar(
+            floating: true,
+            showBack: true,
+            title: 'Diagnóstico',
+            actions: [
+              AppHeaderIconButton(
+                icon: Icons.refresh_rounded,
+                tooltip: 'Actualizar',
+                onPressed: tlog('diagnostics.refresh', _load),
+              ),
+            ],
+            child: SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(
+                AppSpacing.screenHorizontal,
+                AppHeaderMetrics.heightOf(context) + AppSpacing.sm,
+                AppSpacing.screenHorizontal,
+                AppSpacing.xxl,
+              ),
+              child: SelectableText(
+                _report,
+                style: AppTypography.bodySmall.copyWith(
+                  color: AppColors.parchmentMuted,
+                  height: 1.6,
+                  fontFamily: 'monospace',
+                ),
+              ),
+            ),
           ),
         ],
-      ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(AppSpacing.screenHorizontal),
-        child: SelectableText(
-          _report,
-          style: AppTypography.bodySmall.copyWith(
-            color: AppColors.parchmentMuted,
-            height: 1.6,
-            fontFamily: 'monospace',
-          ),
-        ),
       ),
     );
   }

@@ -755,12 +755,14 @@ class _AddSceneSheetState extends State<_AddSceneSheet> {
                   ],
                 ),
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: 8),
               // Everything scrolls so a long script plus an open keyboard never
-              // overflows; the Añadir button stays pinned below.
+              // overflows; the Añadir button stays pinned below. The top padding
+              // gives the first field's floating label room under the header so
+              // it is never cropped.
               Expanded(
                 child: ListView(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
                   children: [
                     Row(
                       children: [
@@ -1106,7 +1108,7 @@ class _SceneEditSheetState extends State<_SceneEditSheet> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text('Editar escena', style: AppTypography.displaySmall),
-              const SizedBox(height: 16),
+              const SizedBox(height: 20),
               Row(
                 children: [
                   Expanded(

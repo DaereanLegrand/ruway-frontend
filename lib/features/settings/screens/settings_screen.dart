@@ -29,6 +29,7 @@ class SettingsScreen extends ConsumerWidget {
         children: [
           const TopCurtain(),
           AppHeaderBar(
+            floating: true,
             showBack: true,
             onBack: tlog('settings.back', () {
               // Pop back to where we came from so the stack is preserved; only
@@ -43,9 +44,9 @@ class SettingsScreen extends ConsumerWidget {
             }),
             title: 'Ajustes',
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(
+              padding: EdgeInsets.fromLTRB(
                 AppSpacing.screenHorizontal,
-                AppSpacing.sm,
+                AppHeaderMetrics.heightOf(context) + AppSpacing.sm,
                 AppSpacing.screenHorizontal,
                 AppSpacing.xxl,
               ),
