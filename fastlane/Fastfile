@@ -241,6 +241,23 @@ platform :ios do
     end
   end
 
+  # ── Make a provisioning profile straight into a directory ────────────────
+  # Uses the SAME auth path as the upload lanes (app_store_connect_api_key with
+  # key_filepath), which is the proven Samay/Hakuy call — no --api_key_path JSON.
+  desc "Create/refresh an App Store (or Adhoc) provisioning profile → ENV[OUT]/ENV[PROFILE_FILENAME]"
+  lane :signing_profile do
+    api = app_store_connect_key
+    sigh(
+      api_key: api,
+      app_identifier: ENV.fetch("BUNDLE_ID"),
+      team_id: ENV.fetch("SIGNING_TEAM_ID"),
+      force: true,
+      adhoc: (ENV["PROFILE_TYPE"] == "Adhoc"),
+      output_path: ENV.fetch("OUT"),
+      filename: ENV.fetch("PROFILE_FILENAME")
+    )
+  end
+
   # ── `make deploy` upload lanes (upload the built IPA; no rebuild) ────
   desc "Upload the built IPA to TestFlight internal testers (TRACK=internal)"
   lane :track_internal do
