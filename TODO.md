@@ -60,23 +60,25 @@ the GPG prompt); the tool never stores anything on the Mac beyond `~/Downloads`.
 
 ---
 
-## ⚠️ BLOCKING BUG — wrong vault path (`raway`)
+## DONE — vault path + Apple profiles stored
 
-The profiles were last stored under **`qallariy/raway/…`** (missing the **u**),
-which is useless. Everything (broker, `fetch ruway …`, deploy) looks under
-`qallariy/ruway/`. On the vault host (`vault`), from the dir holding the files:
-```sh
-base64 -w0 Ruway-AppStore.mobileprovision | pass insert -f -m qallariy/ruway/signing/apple/provisioning-profile.mobileprovision.b64
-base64 -w0 Ruway-Adhoc.mobileprovision    | pass insert -f -m qallariy/ruway/signing/apple/adhoc-provisioning-profile.mobileprovision.b64
-pass rm -r qallariy/raway
-pass git add -A && pass git commit -m 'vault: fix ruway signing path (raway typo)'
-```
+The `raway` typo is fixed. On the vault host (`vault`, master `9dcd91f`):
+- `qallariy/ruway/signing/apple/provisioning-profile.mobileprovision.b64` ✅
+- `qallariy/ruway/signing/apple/adhoc-provisioning-profile.mobileprovision.b64` ✅
+- `qallariy/raway/**` removed ✅
+
+(Still missing under `qallariy/ruway/`: `public/apple-bundle-id` if it was only
+ever under `raway` — verify: `pass show qallariy/ruway/public/apple-bundle-id`
+should print `com.qallariy.ruway`; if empty, insert it.)
 
 ---
 
 ## TO DO — to publish Open Testing + PROD
 
-### A. Fix the `raway`→`ruway` vault path (above). Blocking.
+### ~~A. Fix the `raway`→`ruway` vault path~~ — DONE (see above).
+
+### A2. Confirm `qallariy/ruway/public/apple-bundle-id` = `com.qallariy.ruway`
+(If it was never stored under `ruway/`, the broker apple arm needs it.)
 
 ### B. Broker `fetch ruway apple|android` arm (blocking for `make deploy`)
 `make deploy` → `release-secrets.sh fetch apple|android` → `fetch ruway …`,
