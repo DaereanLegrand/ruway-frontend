@@ -78,22 +78,24 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                   ),
                 ),
                 const SizedBox(height: 20),
-                Text(
-                  'Tus obras:',
-                  style: AppTypography.displaySmall.copyWith(
-                    color: AppColors.parchment,
-                  ),
+                Row(
+                  children: [
+                    Text(
+                      'Tus obras:',
+                      style: AppTypography.displaySmall.copyWith(
+                        color: AppColors.parchment,
+                      ),
+                    ),
+                    const Spacer(),
+                    IconButton(
+                      tooltip: 'Nueva obra',
+                      onPressed: tlog('library.newPlay', _createPlay),
+                      icon: const Icon(Icons.add_rounded),
+                      color: AppColors.parchment,
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 12),
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton.icon(
-                    onPressed: tlog('library.newPlay', _createPlay),
-                    icon: const Icon(Icons.add_rounded, size: 20),
-                    label: const Text('Nueva obra'),
-                  ),
-                ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 8),
                 library.when(
                   loading: () => const Padding(
                     padding: EdgeInsets.symmetric(vertical: 40),
@@ -160,28 +162,58 @@ class _NewPlayDialogState extends State<_NewPlayDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Nueva obra'),
-      content: TextField(
-        autofocus: true,
-        controller: _controller,
-        textCapitalization: TextCapitalization.sentences,
-        decoration: const InputDecoration(hintText: 'Nombre de la obra'),
-        onSubmitted: (_) => _submit(),
+    return Dialog(
+      insetPadding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.screenHorizontal,
       ),
-      actions: [
-        TextButton(
-          onPressed: tlog(
-            'newPlay.cancel',
-            () => Navigator.of(context).pop(),
-          ),
-          child: const Text('Cancelar'),
+      backgroundColor: AppColors.stageInkRaised,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        side: const BorderSide(color: AppColors.hairline),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.lg),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Nueva obra',
+              style: const TextStyle(
+                fontFamily: AppTypography.playfairDisplay,
+                fontSize: 24,
+                fontWeight: FontWeight.w700,
+                color: AppColors.parchment,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            TextField(
+              autofocus: true,
+              controller: _controller,
+              textCapitalization: TextCapitalization.sentences,
+              textInputAction: TextInputAction.done,
+              decoration: const InputDecoration(
+                labelText: 'Nombre de la obra',
+                hintText: 'p. ej. Mucho Ruido y Pocas Nueces',
+              ),
+              onSubmitted: (_) => _submit(),
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            FilledButton(
+              onPressed: tlog('newPlay.create', _submit),
+              child: const Text('Crear'),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            TextButton(
+              onPressed: tlog(
+                'newPlay.cancel',
+                () => Navigator.of(context).pop(),
+              ),
+              child: const Text('Cancelar'),
+            ),
+          ],
         ),
-        FilledButton(
-          onPressed: tlog('newPlay.create', _submit),
-          child: const Text('Crear'),
-        ),
-      ],
+      ),
     );
   }
 
@@ -290,7 +322,7 @@ class _EmptyLibrary extends StatelessWidget {
           ),
           const SizedBox(height: 10),
           Text(
-            'Añade una obra para comenzar, toca «Nueva obra».',
+            "Añade una obra para comenzar, toca el '+'.",
             textAlign: TextAlign.center,
             style: AppTypography.bodyMedium.copyWith(color: AppColors.muted),
           ),
