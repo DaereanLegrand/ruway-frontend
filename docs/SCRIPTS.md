@@ -50,9 +50,8 @@ when the number matches.
 
 ## Per-message overrides
 
-Long-press a message in the script to set its expression tags
-(`<laugh>`, `<breath>`, `<sigh>`) and, when it needs to differ from the script,
-its own speed. The effective speed is:
+Long-press a message in the script to set its own speed, re-generate only that
+line, or edit its text. The effective speed is:
 
 ```
 message override  →  cog override  →  script speed

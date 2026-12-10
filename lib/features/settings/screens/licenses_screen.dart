@@ -11,6 +11,7 @@ import '../../../shared/ornaments/theatre_ornaments.dart';
 import '../../../shared/widgets/app_header.dart';
 import '../../../shared/widgets/app_spinner.dart';
 import '../../models/providers/models_provider.dart';
+import '../../speech/widgets/warm_progress_bar.dart';
 
 /// The bundled voice pack's attribution. CC BY 4.0 requires crediting the
 /// author, linking the license, and stating changes — this screen is that
@@ -70,6 +71,7 @@ class LicensesScreen extends ConsumerWidget {
               ),
             ),
           ),
+          const WarmBottomOverlay(),
         ],
       ),
     );

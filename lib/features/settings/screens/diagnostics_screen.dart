@@ -12,6 +12,7 @@ import '../../../shared/widgets/app_header.dart';
 import '../../models/model_downloader.dart';
 import '../../models/model_manifest.dart';
 import '../../models/providers/models_provider.dart';
+import '../../speech/widgets/warm_progress_bar.dart';
 
 class DiagnosticsScreen extends ConsumerStatefulWidget {
   const DiagnosticsScreen({super.key});
@@ -104,6 +105,7 @@ class _DiagnosticsScreenState extends ConsumerState<DiagnosticsScreen> {
               ),
             ),
           ),
+          const WarmBottomOverlay(),
         ],
       ),
     );

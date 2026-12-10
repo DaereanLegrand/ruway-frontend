@@ -12,6 +12,7 @@ import '../../../shared/widgets/app_header.dart';
 import '../../../shared/widgets/app_spinner.dart';
 import '../../models/model_manifest.dart';
 import '../../models/providers/models_provider.dart';
+import '../../speech/widgets/warm_progress_bar.dart';
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key, this.returnTo});
@@ -53,7 +54,9 @@ class SettingsScreen extends ConsumerWidget {
               children: [
                 Text(
                   'MODELOS',
-                  style: AppTypography.overline.copyWith(color: AppColors.muted),
+                  style: AppTypography.overline.copyWith(
+                    color: AppColors.muted,
+                  ),
                 ),
                 const SizedBox(height: 10),
                 if (manifest == null)
@@ -70,7 +73,9 @@ class SettingsScreen extends ConsumerWidget {
                   contentPadding: EdgeInsets.zero,
                   leading: const Icon(Icons.receipt_long_rounded),
                   title: const Text('Diagnóstico'),
-                  subtitle: const Text('Archivos, tamaños, proveedor y plataforma'),
+                  subtitle: const Text(
+                    'Archivos, tamaños, proveedor y plataforma',
+                  ),
                   trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: tlog(
                     'settings.diagnostics',
@@ -95,11 +100,14 @@ class SettingsScreen extends ConsumerWidget {
                 Text(
                   'Ruway funciona sin cuenta, sin servidor y sin subir nada. Los guiones y las '
                   'grabaciones se quedan en este dispositivo.',
-                  style: AppTypography.bodySmall.copyWith(color: AppColors.muted),
+                  style: AppTypography.bodySmall.copyWith(
+                    color: AppColors.muted,
+                  ),
                 ),
               ],
             ),
           ),
+          const WarmBottomOverlay(),
         ],
       ),
     );

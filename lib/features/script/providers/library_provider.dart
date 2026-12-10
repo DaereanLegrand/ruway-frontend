@@ -64,7 +64,8 @@ class LibraryNotifier extends AsyncNotifier<List<Play>> {
     // parser captures its lines instead of dropping them as front matter.
     var parseSource = source;
     if (!ScriptParser.hasStructure(source)) {
-      parseSource = 'ACTO $actNumber\n\nESCENA $sceneNumber. $sceneTitle\n\n$source';
+      parseSource =
+          'ACTO $actNumber\n\nESCENA $sceneNumber. $sceneTitle\n\n$source';
     }
     final fragment = _parser.parse(parseSource, playId: playId);
 
@@ -83,7 +84,6 @@ class LibraryNotifier extends AsyncNotifier<List<Play>> {
           :final speakerId,
           :final text,
           :final number,
-          :final expression,
           :final speed,
         ):
           reKeyed.add(
@@ -92,7 +92,6 @@ class LibraryNotifier extends AsyncNotifier<List<Play>> {
               speakerId: speakerId,
               text: text,
               number: number,
-              expression: expression,
               speed: speed,
             ),
           );
@@ -183,10 +182,7 @@ class LibraryNotifier extends AsyncNotifier<List<Play>> {
     if (play == null) return;
     final updated = play.withSceneEdited(
       sceneId,
-      (scene) => scene.copyWith(
-        number: sceneNumber,
-        title: sceneTitle.trim(),
-      ),
+      (scene) => scene.copyWith(number: sceneNumber, title: sceneTitle.trim()),
       (act) => act.copyWith(number: actNumber, title: actTitle.trim()),
     );
     dlog('library.editScene', 'scene=$sceneId act=$actNumber sc=$sceneNumber');

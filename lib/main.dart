@@ -27,11 +27,11 @@ void main() {
   t('runApp called');
 }
 
-class RuwayApp extends ConsumerWidget {
+class RuwayApp extends StatelessWidget {
   const RuwayApp({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     return MaterialApp.router(
       title: 'Ruway',
       debugShowCheckedModeBanner: false,

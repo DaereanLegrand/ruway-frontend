@@ -33,10 +33,6 @@ drops the first word / garbles the last without them. So:
 - **Emphasis**: sparing CAPS and `¡!`/`¿?` change delivery.
 - **A single short word** produces very short audio (good for interjections).
 
-Ruway's expression tags (`<laugh>`, `<breath>`, `<sigh>`) are passed in the text
-by `applyExpressionTags`; they are ordinary tokens to the model, so they mostly
-lengthen/perturb delivery rather than acting as control codes.
-
 ## 2. The reference clip = the voice
 
 The "voice" is a short WAV the engine clones from (`referenceAudio`). Changing
@@ -80,9 +76,9 @@ max_char_in_sentence, min_char_in_sentence, seed`.
 
 ## How Ruway uses this today
 
-- One `speak()` per script line; the line's text (with expression tags) is the
-  prompt; the cast voice is the reference clip; `num_steps = pack.numSteps` (1);
-  `extra` currently only carries the inert `lang`.
+- One `speak()` per script line; the line's text is the prompt; the cast voice is
+  the reference clip; `num_steps = pack.numSteps` (1); `extra` carries `lang` and
+  the Pocket generation tail (`frames_after_eos`).
 - To expose more control to users later: per-line `temperature`/`seed` in the
   line sheet, and a per-voice `max_reference_audio_len`. Both are plumbed
   through `OfflineTtsGenerationConfig.extra` with no engine change.

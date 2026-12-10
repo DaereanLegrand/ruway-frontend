@@ -88,7 +88,7 @@ synthesis runs entirely on the phone — no backend, no account, no upload.
 - Every act and scene heading is a visible anchor; opening from a scene's row
   parks on that heading (`?cue=`).
 - Transport: replay, previous, play/pause, next; long-press a line to set its
-  expression tags and per-line speed.
+  per-line speed, re-generate only that line, or edit its text.
 - The cog opens "Cómo ensayar": your role, presets (Leer / Tu turno / Memorizar),
   what the app does on your lines (speak / hold), text visibility, speakers,
   directions, speed.
@@ -136,8 +136,8 @@ isolate so they never touch the loop. Pinned by `test/playback_controller_test.d
 - One JSON file per play under `Documents/plays/` (atomic writes). No database,
   no server. The cast is one list per play; `myRoleId` is the actor's character.
 - Rendered line audio is cached as WAVs under
-  `ApplicationSupport/lines/<playId>/`, keyed by line id + voice + speed +
-  expression tags so a changed input can never play stale audio.
+  `ApplicationSupport/lines/<playId>/`, keyed by line id + voice + speed so a
+  changed input can never play stale audio.
 
 ## Debugging
 

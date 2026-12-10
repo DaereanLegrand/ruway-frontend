@@ -55,6 +55,8 @@ class _RenderJob {
     this.referenceAudio,
     this.referenceSampleRate = 0,
     this.sid = 0,
+    this.seed = -1,
+    this.framesAfterEos = 40,
   });
 
   final int id;
@@ -69,6 +71,12 @@ class _RenderJob {
 
   /// Speaker id for index-based engines. Unused by pocket.
   final int sid;
+
+  /// Pocket generation seed (-1 = random) and how many frames to keep after the
+  /// heuristic EOS. Pocket's EOS fires early on this pack; a small tail cuts
+  /// the last word (see the audio research report).
+  final int seed;
+  final int framesAfterEos;
 }
 
 /// Worker → host: the command port to send jobs on (sent once at startup).
@@ -84,6 +92,18 @@ class _InitReply {
 
   /// The provider actually loaded (e.g. fell back from coreml to cpu).
   final String? provider;
+}
+
+/// Host → worker: stop after the job currently running finishes, free the
+/// engine, and exit. Never kill the isolate mid-render — terminating a thread
+/// inside sherpa's native generate aborts the whole process.
+class _ShutdownJob {
+  const _ShutdownJob();
+}
+
+/// Worker → host: the engine has been freed and the worker is about to exit.
+class _ShutdownAck {
+  const _ShutdownAck();
 }
 
 /// Worker → host: result of [_RenderJob] — samples or an error string.
@@ -138,9 +158,7 @@ sherpa.OfflineTtsConfig _configFor(_InitJob job, String provider) {
 }
 
 /// The isolate entry point.
-Future<void> _ttsWorkerMain(
-  ({SendPort ready, SendPort replies}) ports,
-) async {
+Future<void> _ttsWorkerMain(({SendPort ready, SendPort replies}) ports) async {
   final t = dtimer('tts.worker');
   dlog('tts.worker', 'spawned');
   final inbox = ReceivePort();
@@ -158,14 +176,18 @@ Future<void> _ttsWorkerMain(
       return (sherpa.OfflineTts(_configFor(job, requested)), requested);
     } on Object catch (error) {
       if (requested == 'cpu') rethrow;
-      dlog('tts.worker', 'provider $requested failed ($error); falling back to cpu');
+      dlog(
+        'tts.worker',
+        'provider $requested failed ($error); falling back to cpu',
+      );
       return (sherpa.OfflineTts(_configFor(job, 'cpu')), 'cpu');
     }
   }
 
   Future<void> handleInit(_InitJob job) async {
     try {
-      final key = '${job.packDir}|${job.engine}|${job.provider}|${job.numThreads}';
+      final key =
+          '${job.packDir}|${job.engine}|${job.provider}|${job.numThreads}';
       if (engine != null && loadedKey == key) {
         ports.replies.send(const _InitReply(error: null));
         return;
@@ -176,7 +198,9 @@ Future<void> _ttsWorkerMain(
       final (next, provider) = loadEngine(job);
       engine = next;
       loadedKey = key;
-      t('engine loaded (${job.engine}, provider=$provider, threads=${job.numThreads})');
+      t(
+        'engine loaded (${job.engine}, provider=$provider, threads=${job.numThreads})',
+      );
       ports.replies.send(_InitReply(error: null, provider: provider));
     } on Object catch (error, stack) {
       dlog('tts.worker', 'init failed: $error\n$stack');
@@ -198,15 +222,41 @@ Future<void> _ttsWorkerMain(
         );
         return;
       }
+      // sherpa's generateWithConfig raises a C++ exception on empty input, and
+      // that exception crosses the FFI boundary as an abort (SIGABRT) instead
+      // of a catchable Dart error. Never hand it an empty line, and treat an
+      // empty reference clip as absent.
+      if (job.text.trim().isEmpty) {
+        ports.replies.send(
+          _RenderReply(
+            id: job.id,
+            samples: Float32List(0),
+            sampleRate: 24000,
+            error: null,
+          ),
+        );
+        return;
+      }
+      final ref = job.referenceAudio;
+      final referenceAudio = (ref != null && ref.isNotEmpty) ? ref : null;
       final audio = tts.generateWithConfig(
         text: job.text,
         config: sherpa.OfflineTtsGenerationConfig(
           sid: job.sid,
           speed: job.speed,
-          referenceAudio: job.referenceAudio,
-          referenceSampleRate: job.referenceSampleRate,
+          referenceAudio: referenceAudio,
+          referenceSampleRate: referenceAudio == null
+              ? 0
+              : job.referenceSampleRate,
           numSteps: job.numSteps,
-          extra: {'lang': job.language},
+          // Pocket's EOS gate can trip a few frames early and clip the last
+          // word; keep generating a little longer after EOS. Other engines
+          // ignore this extra key.
+          extra: {
+            'lang': job.language,
+            'frames_after_eos': job.framesAfterEos,
+            'seed': job.seed,
+          },
         ),
       );
       // The pocket engine outputs a quiet peak (~0.3); normalize so playback is
@@ -239,6 +289,10 @@ Future<void> _ttsWorkerMain(
       await handleInit(message);
     } else if (message is _RenderJob) {
       handleRender(message);
+    } else if (message is _ShutdownJob) {
+      // Only ever handled between jobs, so no native call is in flight.
+      ports.replies.send(const _ShutdownAck());
+      break;
     }
   }
   engine?.free();
@@ -270,6 +324,7 @@ class TtsWorkerHandle {
   final ReceivePort _errorPort;
   final _pendingInit = <Completer<String?>>[];
   final _pendingRender = <int, Completer<TtsSamples>>{};
+  Completer<void>? _pendingShutdown;
   SendPort? _commands;
   int _nextId = 0;
   bool _disposed = false;
@@ -353,6 +408,11 @@ class TtsWorkerHandle {
   }
 
   void _onReply(dynamic message) {
+    if (message is _ShutdownAck) {
+      final ack = _pendingShutdown;
+      if (ack != null && !ack.isCompleted) ack.complete();
+      return;
+    }
     if (message is _InitReply) {
       final init = _pendingInit.isEmpty ? null : _pendingInit.removeAt(0);
       if (message.error != null) {
@@ -401,6 +461,8 @@ class TtsWorkerHandle {
     Float32List? referenceAudio,
     int referenceSampleRate = 0,
     int sid = 0,
+    int seed = -1,
+    int framesAfterEos = 40,
   }) {
     if (_disposed) {
       return Future.error(StateError('TTS worker disposed'));
@@ -422,6 +484,8 @@ class TtsWorkerHandle {
         referenceAudio: referenceAudio,
         referenceSampleRate: referenceSampleRate,
         sid: sid,
+        seed: seed,
+        framesAfterEos: framesAfterEos,
       ),
     );
     return completer.future;
@@ -430,6 +494,22 @@ class TtsWorkerHandle {
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
+    // Ask the worker to free the engine and exit between jobs. Killing the
+    // isolate while sherpa is inside generateWithConfig used to abort the
+    // process; the handshake lets the native call finish first. The timeout is
+    // a backstop: after it we still tear the isolate down.
+    final commands = _commands;
+    if (commands != null) {
+      final ack = Completer<void>();
+      _pendingShutdown = ack;
+      commands.send(const _ShutdownJob());
+      try {
+        await ack.future.timeout(const Duration(seconds: 3));
+      } on Object {
+        // Worker already gone or stuck; fall through and kill it.
+      }
+      _pendingShutdown = null;
+    }
     _failAll(StateError('TTS worker disposed'));
     _readyPort.close();
     _replyPort.close();

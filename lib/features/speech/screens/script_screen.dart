@@ -13,6 +13,7 @@ import '../../../shared/ornaments/theatre_ornaments.dart';
 import '../../../shared/widgets/app_header.dart';
 import '../../../shared/widgets/app_spinner.dart';
 import '../../../shared/widgets/glass_surface.dart';
+import '../../library/screens/playbill_screen.dart';
 import '../../models/model_manifest.dart';
 import '../../models/providers/models_provider.dart';
 import '../../script/domain/rehearsal_settings.dart';
@@ -151,7 +152,10 @@ class _ScriptScreenState extends ConsumerState<ScriptScreen> {
 
   /// The actor finished their line: hand the turn back to the loop.
   void _finishMyTurn() {
-    dlog('script.finishTurn', 'releasing hold (controller=${_controller != null})');
+    dlog(
+      'script.finishTurn',
+      'releasing hold (controller=${_controller != null})',
+    );
     final controller = _controller;
     if (controller == null) return;
     _performingCue = null;
@@ -171,6 +175,60 @@ class _ScriptScreenState extends ConsumerState<ScriptScreen> {
       _scrollToLit();
     }
     setState(() {});
+  }
+
+  /// The act/scene address the current cue belongs to, e.g. `ACTO I · ESCENA 8`.
+  /// The address is the header's prominent line; the play title drops beneath
+  /// it, small. The scene is ALWAYS shown: when the playhead is on an act
+  /// heading (before its first scene) the next scene is used, so the address is
+  /// never act-only.
+  String? get _currentAddress {
+    final controller = _controller;
+    if (controller == null || controller.cues.isEmpty) return null;
+    final upto = controller.index.clamp(0, controller.cues.length - 1);
+    ScriptHeader? act;
+    ScriptHeader? scene;
+    for (var i = 0; i <= upto; i++) {
+      final block = controller.cues[i].block;
+      if (block is! ScriptHeader) continue;
+      if (block.isAct) {
+        act = block;
+        scene = null;
+      } else {
+        scene = block;
+      }
+    }
+    // On an act heading (or before the first scene) show the coming scene.
+    if (scene == null) {
+      for (var i = upto + 1; i < controller.cues.length; i++) {
+        final block = controller.cues[i].block;
+        if (block is! ScriptHeader) continue;
+        if (block.isAct) {
+          act ??= block;
+          continue;
+        }
+        scene = block;
+        break;
+      }
+    }
+    // A fragment whose playhead is past every scene: fall back to the last act
+    // and its first scene so the address still carries both parts.
+    if (scene == null && act != null) {
+      final at = controller.cues.indexWhere((c) => identical(c.block, act));
+      for (var i = at + 1; i < controller.cues.length; i++) {
+        final block = controller.cues[i].block;
+        if (block is ScriptHeader && !block.isAct) {
+          scene = block;
+          break;
+        }
+      }
+    }
+    return switch ((act, scene)) {
+      (final a?, final s?) => '${a.label} · ${s.label}',
+      (_, final s?) => s.label,
+      (final a?, _) => a.label,
+      _ => null,
+    };
   }
 
   void _scrollToLit() {
@@ -288,7 +346,8 @@ class _ScriptScreenState extends ConsumerState<ScriptScreen> {
                 context.go(RoutePaths.play(play.id));
               }
             }),
-            title: play.title,
+            title: _currentAddress ?? play.title,
+            subtitle: _currentAddress == null ? null : play.title,
             maxLines: 1,
             actions: [
               AppHeaderIconButton(
@@ -342,9 +401,7 @@ class _ScriptScreenState extends ConsumerState<ScriptScreen> {
                             settings: _settings,
                             myRoleId: myRoleId,
                             isLit: id == litId,
-                            isMe:
-                                myRoleId != null &&
-                                cue.speakerId == myRoleId,
+                            isMe: myRoleId != null && cue.speakerId == myRoleId,
                             phase: controller.phaseOf(id),
                             ready: controller.isCueReady(i),
                             fill: controller.fillFor(id),
@@ -364,13 +421,18 @@ class _ScriptScreenState extends ConsumerState<ScriptScreen> {
                               _finishMyTurn,
                             )!,
                             onHold: cue.block is ScriptLine
-                                ? tlog(
-                                    'script.holdLine.$i',
-                                    () => _openExpressionMenu(
+                                ? (position) {
+                                    dlog('tap', 'script.holdLine.$i');
+                                    _openLineMenu(
                                       play,
                                       cue.block as ScriptLine,
-                                    ),
-                                  )
+                                      position,
+                                    );
+                                  }
+                                : null,
+                            onScrub: id == litId
+                                ? (fraction) =>
+                                      controller.scrubCurrent(fraction)
                                 : null,
                           );
                         },
@@ -437,46 +499,160 @@ class _ScriptScreenState extends ConsumerState<ScriptScreen> {
     await notifier.save(updated);
   }
 
-  /// Long-press a message: its delivery tags and, when it needs to differ from
-  /// the script, its own speed.
-  Future<void> _openExpressionMenu(Play play, ScriptLine line) async {
+  /// Native long-press menu for one message. Every action here re-renders
+  /// ONLY this line, never the whole play.
+  Future<void> _openLineMenu(
+    Play play,
+    ScriptLine line,
+    Offset position,
+  ) async {
     final controller = _controller;
-    final result = await showModalBottomSheet<_LineEdit>(
+    if (controller == null) return;
+    final action = await showMenu<_LineAction>(
+      context: context,
+      position: RelativeRect.fromLTRB(
+        position.dx,
+        position.dy,
+        position.dx,
+        position.dy,
+      ),
+      items: [
+        for (final (action, label) in _lineActions)
+          PopupMenuItem(value: action, child: Text(label)),
+      ],
+    );
+    if (!mounted || action == null) return;
+
+    final current = controller.script;
+    final live = _lineById(current, line.id) ?? line;
+    switch (action) {
+      case _LineAction.regenerate:
+        await controller.regenerateLine(line.id);
+      case _LineAction.speed:
+        final result = await _askSpeed(live, current.speed);
+        if (result == null || !mounted) return;
+        final updated = current.withLineSpeed(line.id, result.speed);
+        await ref.read(libraryProvider.notifier).save(updated);
+        await controller.applyPlayEdit(updated, lineId: line.id);
+        if (mounted) setState(() {});
+      case _LineAction.edit:
+        final text = await showTextInputDialog(
+          context,
+          title: 'Editar la línea',
+          initial: live.text,
+          hint: 'Texto de la línea',
+        );
+        if (text == null || !mounted) return;
+        final trimmed = text.trim();
+        if (trimmed.isEmpty || trimmed == live.text) return;
+        final updated = current.withLineText(line.id, trimmed);
+        await ref.read(libraryProvider.notifier).save(updated);
+        await controller.applyPlayEdit(updated, lineId: line.id);
+        if (mounted) setState(() {});
+    }
+  }
+
+  ScriptLine? _lineById(Play play, String id) {
+    for (final act in play.acts) {
+      for (final scene in act.scenes) {
+        for (final block in scene.blocks) {
+          if (block is ScriptLine && block.id == id) return block;
+        }
+      }
+    }
+    return null;
+  }
+
+  /// Clean bottom sheet for this line's own speed, or the script's.
+  Future<_SpeedResult?> _askSpeed(ScriptLine line, double scriptSpeed) {
+    var speed = line.speed ?? scriptSpeed;
+    var overridden = line.speed != null;
+    return showModalBottomSheet<_SpeedResult>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (_) => _LineSheet(
-        line: line,
-        scriptSpeed: play.speed,
-        effectiveSpeed: line.speed ?? play.speed,
+      backgroundColor: AppColors.stageInkRaised,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setLocal) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 18),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Text('Velocidad', style: AppTypography.displaySmall),
+                    const Spacer(),
+                    Text(
+                      overridden
+                          ? '${speed.toStringAsFixed(2)}×'
+                          : '${scriptSpeed.toStringAsFixed(2)}× (guion)',
+                      style: AppTypography.metric.copyWith(
+                        color: overridden ? AppColors.gilt : AppColors.muted,
+                      ),
+                    ),
+                  ],
+                ),
+                Slider(
+                  value: speed,
+                  min: 0.6,
+                  max: 1.6,
+                  divisions: 20,
+                  onChanged: (v) => setLocal(() {
+                    speed = v;
+                    overridden = true;
+                  }),
+                ),
+                if (overridden)
+                  TextButton.icon(
+                    onPressed: () =>
+                        Navigator.of(context).pop(const _SpeedResult(null)),
+                    icon: const Icon(Icons.undo_rounded, size: 16),
+                    label: const Text('Usar la velocidad del guion'),
+                  ),
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () => Navigator.of(context).pop(),
+                        child: const Text('Cancelar'),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: FilledButton(
+                        onPressed: () =>
+                            Navigator.of(context).pop(_SpeedResult(speed)),
+                        child: const Text('Guardar'),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
-    if (result == null || !mounted) return;
-
-    var updated = play.withExpression(
-      line.id,
-      result.tags.toList(growable: false),
-    );
-    updated = updated.withLineSpeed(line.id, result.speed);
-    await ref.read(libraryProvider.notifier).save(updated);
-
-    if (controller == null) return;
-    await controller.clearCache();
-    await controller.restore();
-    if (mounted) setState(() {});
-    unawaited(controller.warmUp());
   }
 }
 
-/// What the long-press sheet returns for one message.
-class _LineEdit {
-  const _LineEdit({required this.tags, required this.speed});
+enum _LineAction { regenerate, speed, edit }
 
-  final Set<String> tags;
+class _SpeedResult {
+  const _SpeedResult(this.speed);
 
-  /// Null = inherit the script's speed.
+  /// Null = use the script's speed.
   final double? speed;
 }
+
+const _lineActions = [
+  (_LineAction.regenerate, 'Re-generar'),
+  (_LineAction.speed, 'Velocidad'),
+  (_LineAction.edit, 'Editar'),
+];
 
 /// A slim bar under the header reporting how much of the script is rendered.
 ///
@@ -506,6 +682,7 @@ class _WarmUpBar extends StatelessWidget {
                   controller.warming ? 'Preparando la voz' : 'Voz preparada',
                   style: AppTypography.bodySmall.copyWith(
                     color: AppColors.muted,
+                    decoration: TextDecoration.none,
                   ),
                 ),
                 const Spacer(),
@@ -514,6 +691,7 @@ class _WarmUpBar extends StatelessWidget {
                   style: AppTypography.metric.copyWith(
                     fontSize: 11,
                     color: AppColors.gilt,
+                    decoration: TextDecoration.none,
                   ),
                 ),
               ],
@@ -564,13 +742,19 @@ class _HeaderLine extends StatelessWidget {
   Widget build(BuildContext context) {
     final title = header.title.trim();
     final isAct = header.isAct;
-    // A scene heading is indented and one size down from the act heading, so
-    // the structure reads: ACTO I, then each ESCENA beneath it.
+    // The act label is larger and sits between rules; every scene heading is
+    // centred beneath it at its own size, so the structure reads as
+    // ACTO I, then each ESCENA under it.
     return GestureDetector(
       onTap: onTap,
       behavior: HitTestBehavior.opaque,
       child: Padding(
-        padding: EdgeInsets.fromLTRB(20, isAct && isFirstOfAct ? 22 : 16, 20, 8),
+        padding: EdgeInsets.fromLTRB(
+          20,
+          isAct && isFirstOfAct ? 22 : 16,
+          20,
+          8,
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -584,8 +768,8 @@ class _HeaderLine extends StatelessWidget {
                       header.label,
                       style: AppTypography.playMeta.copyWith(
                         fontFamily: AppTypography.poltawski,
-                        fontSize: 14,
-                        letterSpacing: 1.4,
+                        fontSize: 18,
+                        letterSpacing: 1.6,
                         fontWeight: FontWeight.w700,
                         color: AppColors.gilt,
                       ),
@@ -597,6 +781,7 @@ class _HeaderLine extends StatelessWidget {
             else
               Text(
                 header.label,
+                textAlign: TextAlign.center,
                 style: AppTypography.playMeta.copyWith(
                   fontFamily: AppTypography.poltawski,
                   fontSize: 12,
@@ -609,7 +794,7 @@ class _HeaderLine extends StatelessWidget {
               const SizedBox(height: 3),
               Text(
                 title,
-                textAlign: isAct ? TextAlign.center : TextAlign.start,
+                textAlign: TextAlign.center,
                 style: AppTypography.playMeta.copyWith(
                   fontFamily: AppTypography.poltawski,
                   fontSize: isAct ? 17 : 15,
@@ -648,6 +833,7 @@ class _ChatBubble extends StatelessWidget {
     required this.onTap,
     required this.onPrepare,
     this.onHold,
+    this.onScrub,
     this.phase = CuePhase.missing,
     this.ready = false,
     this.fill = 0,
@@ -664,7 +850,10 @@ class _ChatBubble extends StatelessWidget {
 
   final VoidCallback onTap;
   final VoidCallback onPrepare;
-  final VoidCallback? onHold;
+  final ValueChanged<Offset>? onHold;
+
+  /// Drag/scrub inside this line, 0…1. Only the current bubble gets it.
+  final ValueChanged<double>? onScrub;
 
   /// Whether this line's audio is cached, being rendered, or failed.
   final CuePhase phase;
@@ -700,7 +889,9 @@ class _ChatBubble extends StatelessWidget {
     final color = isMe ? AppColors.ownBubbleInk : castColor;
     final unplayedFill = isMe ? Colors.transparent : swatch.unplayed;
     final playedFill = isMe
-        ? AppColors.ownBubbleInk.withValues(alpha: AppColors.ownBubblePlayedTint)
+        ? AppColors.ownBubbleInk.withValues(
+            alpha: AppColors.ownBubblePlayedTint,
+          )
         : swatch.played;
 
     final name = _isDirection
@@ -750,130 +941,158 @@ class _ChatBubble extends StatelessWidget {
       bottomRight: Radius.circular(isMe ? 4 : 14),
     );
 
+    // Whether this mode hands my line to me (so it needs the "said it" check).
+    final needsFinish = settings.myTurn != MyTurn.spoken;
+
     // The bubble itself carries the wash; the chat gutter stays outside it, so
     // the colour block is exactly the bubble on both sides (a left bubble used
     // to paint its wash across the 44 pt gutter and the right one did not).
-    Widget bubble = GestureDetector(
-      onTap: onTap,
-      onLongPress: onHold,
-      child: Stack(
-        children: [
-          Positioned.fill(
-            child: _FillWash(
-              fill: fill,
-              unplayed: unplayedFill,
-              played: playedFill,
-              isMe: isMe,
-              animate: !MediaQuery.disableAnimationsOf(context),
-            ),
-          ),
-          AnimatedContainer(
-            duration: MediaQuery.disableAnimationsOf(context)
-                ? Duration.zero
-                : AppDurations.fast,
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-            decoration: BoxDecoration(
-              // Always transparent: the wash behind owns the bubble's fill, in
-              // every state. An opaque fill here used to cover a finished or
-              // unplayed line's colour, so the wash only showed on the lit one.
-              color: Colors.transparent,
-              borderRadius: radii,
-              border: Border.all(
-                // The character's pastel is the outline of that bubble; mine is
-                // always white. The lit line's outline is full strength.
-                color: isMe
-                    ? AppColors.ownBubbleInk
-                    : isLit
-                    ? castColor
-                    : castColor.withValues(alpha: 0.55),
-                width: isMe ? 1 : (isLit ? 0.9 : 0.6),
+    Widget bubble = LayoutBuilder(
+      builder: (context, constraints) => GestureDetector(
+        onTap: onTap,
+        onLongPressStart: (details) => onHold?.call(details.globalPosition),
+        onHorizontalDragUpdate: onScrub == null
+            ? null
+            : (details) {
+                final width = constraints.maxWidth;
+                if (width <= 0) return;
+                onScrub!((details.localPosition.dx / width).clamp(0.0, 1.0));
+              },
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: _FillWash(
+                fill: fill,
+                unplayed: unplayedFill,
+                played: playedFill,
+                isMe: isMe,
+                animate: !MediaQuery.disableAnimationsOf(context),
               ),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (settings.showSpeakers) ...[
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          name ?? '',
-                          style: AppTypography.characterName.copyWith(
-                            color: color,
-                            fontSize: 14,
-                            letterSpacing: 0.6,
-                          ),
-                        ),
-                      ),
-                      if (isMe && isLit)
-                        Text(
-                          'TU TURNO',
-                          style: AppTypography.overline.copyWith(
-                            color: color,
-                            fontSize: 9,
-                          ),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                ],
-                Text(
-                  text.isEmpty ? '' : text,
-                  style: AppTypography.speech.copyWith(
-                    fontSize: 16,
-                    color: reveals || performing
-                        ? AppColors.parchment
-                        : AppColors.parchmentMuted,
-                  ),
+            AnimatedContainer(
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : AppDurations.fast,
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+              decoration: BoxDecoration(
+                // Always transparent: the wash behind owns the bubble's fill, in
+                // every state. An opaque fill here used to cover a finished or
+                // unplayed line's colour, so the wash only showed on the lit one.
+                color: Colors.transparent,
+                borderRadius: radii,
+                border: Border.all(
+                  // The character's pastel is the outline of that bubble; mine is
+                  // always white. The lit line's outline is full strength.
+                  color: isMe
+                      ? AppColors.ownBubbleInk
+                      : isLit
+                      ? castColor
+                      : castColor.withValues(alpha: 0.55),
+                  width: isMe ? 1 : (isLit ? 0.9 : 0.6),
                 ),
-                // Hidden text is still useful text: a prompter cue (the last few
-                // words) rather than a row of dots, which tells an actor nothing.
-                if (!reveals && !performing)
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (settings.showSpeakers) ...[
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            name ?? '',
+                            style: AppTypography.characterName.copyWith(
+                              color: color,
+                              fontSize: 14,
+                              letterSpacing: 0.6,
+                            ),
+                          ),
+                        ),
+                        if (isMe && needsFinish) ...[
+                          const SizedBox(width: 6),
+                          _finishCheck(),
+                        ],
+                        if (isMe && isLit) ...[
+                          const SizedBox(width: 6),
+                          Text(
+                            'TU TURNO',
+                            style: AppTypography.overline.copyWith(
+                              color: color,
+                              fontSize: 9,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                  ],
                   Text(
-                    settings.text == TextVisibility.none
-                        ? _promptCue(cue.text)
-                        : '…',
-                    style: AppTypography.direction.copyWith(
-                      color: AppColors.parchmentMuted,
-                      fontStyle: FontStyle.italic,
+                    text.isEmpty ? '' : text,
+                    style: AppTypography.speech.copyWith(
+                      fontSize: 16,
+                      color: reveals || performing
+                          ? AppColors.parchment
+                          : AppColors.parchmentMuted,
                     ),
                   ),
-                const SizedBox(height: 6),
-                // The bubble's own affordance. While the voice for this line is
-                // being generated it IS the spinner — no dead play button. The
-                // actor's turn is released from the transport, never from here.
-                if (!performing &&
-                    (phase == CuePhase.rendering ||
-                        phase == CuePhase.queued ||
-                        phase == CuePhase.failed))
-                  Row(
-                    children: [
-                      // No per-line play symbol: the bubble IS the control, and its
-                      // fill shows progress. Only a genuine wait (or a failure) gets
-                      // an affordance here.
-                      if (phase == CuePhase.rendering ||
-                          phase == CuePhase.queued)
-                        _BubbleAction(
-                          phase: phase,
-                          color: color,
-                          isLit: isLit,
-                          onTap: onTap,
-                          onPrepare: onPrepare,
-                        )
-                      else if (phase == CuePhase.failed)
-                        _BubbleAction(
-                          phase: phase,
-                          color: color,
-                          isLit: isLit,
-                          onTap: onTap,
-                          onPrepare: onPrepare,
-                        ),
-                    ],
-                  ),
-              ],
+                  // Hidden text is still useful text: a prompter cue (the last few
+                  // words) rather than a row of dots, which tells an actor nothing.
+                  if (!reveals && !performing)
+                    Text(
+                      settings.text == TextVisibility.none
+                          ? _promptCue(cue.text)
+                          : '…',
+                      style: AppTypography.direction.copyWith(
+                        color: AppColors.parchmentMuted,
+                        fontStyle: FontStyle.italic,
+                      ),
+                    ),
+                  const SizedBox(height: 6),
+                  // The bubble's own affordance. While the voice for this line is
+                  // being generated it IS the spinner — no dead play button. The
+                  // actor's turn is released from the transport, never from here.
+                  if (!performing &&
+                      (phase == CuePhase.rendering ||
+                          phase == CuePhase.queued ||
+                          phase == CuePhase.failed))
+                    Row(
+                      children: [
+                        // No per-line play symbol: the bubble IS the control, and its
+                        // fill shows progress. Only a genuine wait (or a failure) gets
+                        // an affordance here.
+                        if (phase == CuePhase.rendering ||
+                            phase == CuePhase.queued)
+                          _BubbleAction(
+                            phase: phase,
+                            color: color,
+                            isLit: isLit,
+                            onTap: onTap,
+                            onPrepare: onPrepare,
+                          )
+                        else if (phase == CuePhase.failed)
+                          _BubbleAction(
+                            phase: phase,
+                            color: color,
+                            isLit: isLit,
+                            onTap: onTap,
+                            onPrepare: onPrepare,
+                          ),
+                      ],
+                    ),
+                  // With speakers hidden there is no name row to host it, so the
+                  // check sits at the bubble's own bottom-right instead.
+                  if (isMe && needsFinish && !settings.showSpeakers)
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 4, bottom: 6),
+                        child: _finishCheck(),
+                      ),
+                    ),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
 
@@ -902,52 +1121,9 @@ class _ChatBubble extends StatelessWidget {
       );
     }
 
-    // The actor's turn is acknowledged by a small fixed check in a reserved
-    // gutter slot, never by a button inside the text: the slot exists for every
-    // one of my bubbles, so the check appearing never reflows the line. Gone
-    // entirely when the mode has nothing to acknowledge (plain listening),
-    // green once the line is done, grey until then.
-    final needsFinish = settings.myTurn != MyTurn.spoken;
-
-    final Widget body = !isMe
-        ? bubble
-        : Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(
-                width: _checkSlotWidth,
-                child: needsFinish
-                    ? Padding(
-                        padding: const EdgeInsets.only(top: _checkTop),
-                        child: Center(
-                          child: Semantics(
-                            container: true,
-                            button: true,
-                            label: fill >= 1
-                                ? 'Línea terminada'
-                                : 'Terminar mi línea',
-                            child: InkWell(
-                              onTap: fill >= 1 ? null : onFinishTurn,
-                              customBorder: const CircleBorder(),
-                              child: SizedBox.square(
-                                dimension: 24,
-                                child: Icon(
-                                  Icons.check_rounded,
-                                  size: 16,
-                                  color: fill >= 1
-                                      ? AppColors.success
-                                      : AppColors.muted,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      )
-                    : null,
-              ),
-              Expanded(child: bubble),
-            ],
-          );
+    // The "said it" check lives INSIDE the bubble (next to my name), not in a
+    // gutter beside it. It is grey until the line is done, green after.
+    final Widget body = bubble;
 
     // The halo: only the line being played glows, and my own line glows twice
     // as hard because that is the cue the actor has to react to. It hugs the
@@ -977,7 +1153,7 @@ class _ChatBubble extends StatelessWidget {
 
     return Padding(
       padding: EdgeInsets.only(
-        left: isMe ? _chatGutter - _checkSlotWidth : 0,
+        left: isMe ? _chatGutter : 0,
         right: isMe ? 0 : _chatGutter,
         bottom: 8,
       ),
@@ -985,12 +1161,29 @@ class _ChatBubble extends StatelessWidget {
     );
   }
 
-  /// Width the turn check owns. Reserved on every one of my bubbles so the
-  /// bubble width (and therefore the text) never moves when it appears.
-  static const double _checkSlotWidth = 28;
-
-  /// How far down the slot the check sits, so it lines up with the first line.
-  static const double _checkTop = 2;
+  /// The in-bubble acknowledgement for my line: a small check that turns green
+  /// once the line is finished. Rendered next to the name (or at the bubble's
+  /// bottom-right when speakers are hidden).
+  Widget _finishCheck() {
+    final done = fill >= 1;
+    return Semantics(
+      container: true,
+      button: true,
+      label: done ? 'Línea terminada' : 'Terminar mi línea',
+      child: InkWell(
+        onTap: done ? null : onFinishTurn,
+        customBorder: const CircleBorder(),
+        child: SizedBox.square(
+          dimension: 24,
+          child: Icon(
+            Icons.check_rounded,
+            size: 16,
+            color: done ? AppColors.success : AppColors.muted,
+          ),
+        ),
+      ),
+    );
+  }
 
   static const double _chatGutter = 44;
 
@@ -1205,6 +1398,7 @@ class _Transport extends StatelessWidget {
                   'Preparando la voz…',
                   style: AppTypography.bodySmall.copyWith(
                     color: AppColors.muted,
+                    decoration: TextDecoration.none,
                   ),
                 ),
               ),
@@ -1214,8 +1408,8 @@ class _Transport extends StatelessWidget {
               children: [
                 _CircleButton(
                   icon: Icons.replay_rounded,
-                  semanticLabel: 'Repetir esta línea',
-                  onTap: tlog('transport.replay', () => controller.replayCurrent()),
+                  semanticLabel: 'Reiniciar desde el principio',
+                  onTap: tlog('transport.replay', () => controller.seekTo(0)),
                 ),
                 const Spacer(),
                 _CircleButton(
@@ -1330,157 +1524,6 @@ class _CircleButton extends StatelessWidget {
                   : (enabled ? AppColors.parchment : AppColors.muted),
             ),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _LineSheet extends StatefulWidget {
-  const _LineSheet({
-    required this.line,
-    required this.scriptSpeed,
-    required this.effectiveSpeed,
-  });
-
-  final ScriptLine line;
-  final double scriptSpeed;
-  final double effectiveSpeed;
-
-  @override
-  State<_LineSheet> createState() => _LineSheetState();
-}
-
-class _LineSheetState extends State<_LineSheet> {
-  late final Set<String> _tags = {...widget.line.expression};
-  late double _speed = widget.effectiveSpeed;
-  late bool _overridden = widget.line.speed != null;
-
-  static const _options = [
-    ('laugh', 'Risa', Icons.sentiment_very_satisfied_rounded),
-    ('breath', 'Respiración', Icons.air_rounded),
-    ('sigh', 'Suspiro', Icons.sentiment_dissatisfied_rounded),
-  ];
-
-  @override
-  Widget build(BuildContext context) {
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 18),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Ajustar el mensaje',
-              style: Theme.of(context).textTheme.headlineSmall,
-            ),
-            const SizedBox(height: 4),
-            Text(
-              '«${widget.line.text}»',
-              maxLines: 3,
-              overflow: TextOverflow.ellipsis,
-              style: AppTypography.bodyMedium.copyWith(
-                color: AppColors.muted,
-                fontStyle: FontStyle.italic,
-              ),
-            ),
-            const SizedBox(height: 16),
-
-            Text(
-              'EXPRESIÓN',
-              style: AppTypography.overline.copyWith(color: AppColors.muted),
-            ),
-            for (final (tag, label, icon) in _options)
-              CheckboxListTile(
-                value: _tags.contains(tag),
-                onChanged: (on) {
-                  dlog('tap', 'lineSheet.expression.$tag($on)');
-                  setState(() {
-                    if (on == true) {
-                      _tags.add(tag);
-                    } else {
-                      _tags.remove(tag);
-                    }
-                  });
-                },
-                contentPadding: EdgeInsets.zero,
-                activeColor: AppColors.gilt,
-                secondary: Icon(icon, color: AppColors.gilt),
-                title: Text(label, style: AppTypography.bodyLarge),
-                subtitle: Text(
-                  '<$tag>',
-                  style: AppTypography.bodySmall.copyWith(
-                    color: AppColors.muted,
-                    fontFamily: 'monospace',
-                  ),
-                ),
-              ),
-
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Text(
-                  'VELOCIDAD DE ESTE MENSAJE',
-                  style: AppTypography.overline.copyWith(
-                    color: AppColors.muted,
-                  ),
-                ),
-                const Spacer(),
-                Text(
-                  _overridden
-                      ? '${_speed.toStringAsFixed(2)}×'
-                      : '${widget.scriptSpeed.toStringAsFixed(2)}× (guion)',
-                  style: AppTypography.metric.copyWith(
-                    color: _overridden ? AppColors.gilt : AppColors.muted,
-                  ),
-                ),
-              ],
-            ),
-            Slider(
-              value: _speed,
-              min: 0.6,
-              max: 1.6,
-              divisions: 20,
-              onChanged: tlogValue<double>(
-                'lineSheet.speed',
-                (v) => setState(() {
-                  _speed = v;
-                  _overridden = true;
-                }),
-              ),
-            ),
-            if (_overridden)
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  onPressed: tlog('lineSheet.resetSpeed', () {
-                    setState(() {
-                      _overridden = false;
-                      _speed = widget.scriptSpeed;
-                    });
-                  }),
-                  icon: const Icon(Icons.undo_rounded, size: 16),
-                  label: const Text('Usar la velocidad del guion'),
-                ),
-              ),
-            const SizedBox(height: 8),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton(
-                onPressed: tlog('lineSheet.save', () {
-                  dlog(
-                    'lineSheet.save',
-                    'tags=$_tags speed=${_overridden ? _speed : null}',
-                  );
-                  Navigator.of(context).pop(
-                    _LineEdit(tags: _tags, speed: _overridden ? _speed : null),
-                  );
-                }),
-                child: const Text('Guardar'),
-              ),
-            ),
-          ],
         ),
       ),
     );

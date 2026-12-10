@@ -138,7 +138,6 @@ class ScriptLine extends ScriptBlock {
     required this.speakerId,
     required this.text,
     this.number,
-    this.expression = const [],
     this.speed,
   });
 
@@ -154,24 +153,17 @@ class ScriptLine extends ScriptBlock {
   /// The ordinal the script printed, when present.
   final int? number;
 
-  /// Delivery tags chosen for this line: `laugh`, `breath`, `sigh`.
-  final List<String> expression;
-
   /// Per-message speed override. Null means "use the play's speed".
   final double? speed;
 
-  ScriptLine copyWith({
-    List<String>? expression,
-    double? speed,
-    bool clearSpeed = false,
-  }) => ScriptLine(
-    id: id,
-    speakerId: speakerId,
-    text: text,
-    number: number,
-    expression: expression ?? this.expression,
-    speed: clearSpeed ? null : (speed ?? this.speed),
-  );
+  ScriptLine copyWith({String? text, double? speed, bool clearSpeed = false}) =>
+      ScriptLine(
+        id: id,
+        speakerId: speakerId,
+        text: text ?? this.text,
+        number: number,
+        speed: clearSpeed ? null : (speed ?? this.speed),
+      );
 
   @override
   Map<String, Object?> toJson() => {
@@ -180,7 +172,6 @@ class ScriptLine extends ScriptBlock {
     'speakerId': speakerId,
     'text': text,
     if (number != null) 'number': number,
-    if (expression.isNotEmpty) 'expression': expression,
     if (speed != null) 'speed': speed,
   };
 
@@ -189,8 +180,6 @@ class ScriptLine extends ScriptBlock {
     speakerId: json['speakerId']! as String,
     text: json['text']! as String,
     number: json['number'] as int?,
-    expression:
-        (json['expression'] as List<Object?>?)?.cast<String>() ?? const [],
     speed: (json['speed'] as num?)?.toDouble(),
   );
 }
@@ -244,16 +233,13 @@ class Scene {
     return seen;
   }
 
-  Scene copyWith({
-    int? number,
-    String? title,
-    List<ScriptBlock>? blocks,
-  }) => Scene(
-    id: id,
-    number: number ?? this.number,
-    title: title ?? this.title,
-    blocks: blocks ?? this.blocks,
-  );
+  Scene copyWith({int? number, String? title, List<ScriptBlock>? blocks}) =>
+      Scene(
+        id: id,
+        number: number ?? this.number,
+        title: title ?? this.title,
+        blocks: blocks ?? this.blocks,
+      );
 
   Map<String, Object?> toJson() => {
     'id': id,
@@ -328,6 +314,7 @@ class Play {
     this.myRoleId,
     this.settingsJson,
     this.lastCueId,
+    this.narratorVoiceId,
   });
 
   const Play._({
@@ -341,6 +328,7 @@ class Play {
     this.myRoleId,
     this.settingsJson,
     this.lastCueId,
+    this.narratorVoiceId,
   });
 
   final String id;
@@ -366,6 +354,9 @@ class Play {
 
   /// The cue the actor was on, so "resume" lands on the right line.
   final String? lastCueId;
+
+  /// The chosen narrator voice id, or null for the pack default (last voice).
+  final String? narratorVoiceId;
 
   List<ScriptLine> get allLines => [for (final act in acts) ...act.lines];
 
@@ -403,8 +394,7 @@ class Play {
 
   /// True when every speaking character already has a voice stored. Used to
   /// decide whether to ask for a cast before pre-rendering the script.
-  bool get hasCompleteCast =>
-      speakingCast.every((c) => c.voiceId != null);
+  bool get hasCompleteCast => speakingCast.every((c) => c.voiceId != null);
 
   /// Returns a copy with one character's gender set.
   Play withGender(String characterId, String gender) => copyWith(
@@ -416,6 +406,10 @@ class Play {
 
   /// Returns a copy with the play's title changed.
   Play withTitle(String newTitle) => copyWith(title: newTitle);
+
+  /// Returns a copy with the narrator's voice set (or reset with null).
+  Play withNarratorVoice(String? voiceId) =>
+      copyWith(narratorVoiceId: voiceId, clearNarratorVoice: voiceId == null);
 
   /// Returns a copy with the actor's chosen role set (or cleared when null).
   Play withMyRole(String? characterId) => Play._(
@@ -429,6 +423,7 @@ class Play {
     myRoleId: characterId,
     settingsJson: settingsJson,
     lastCueId: lastCueId,
+    narratorVoiceId: narratorVoiceId,
   );
 
   /// Replaces the scene matching [sceneId] with the result of [edit], then
@@ -467,29 +462,6 @@ class Play {
     return copyWith(acts: nextActs);
   }
 
-  /// Returns a copy with [lineId]'s expression tags replaced.
-  Play withExpression(String lineId, List<String> expression) {
-    return copyWith(
-      acts: [
-        for (final act in acts)
-          act.copyWith(
-            scenes: [
-              for (final scene in act.scenes)
-                scene.copyWith(
-                  blocks: [
-                    for (final block in scene.blocks)
-                      if (block is ScriptLine && block.id == lineId)
-                        block.copyWith(expression: expression)
-                      else
-                        block,
-                  ],
-                ),
-            ],
-          ),
-      ],
-    );
-  }
-
   Play copyWith({
     String? title,
     List<Character>? cast,
@@ -498,6 +470,8 @@ class Play {
     String? myRoleId,
     Map<String, Object?>? settingsJson,
     String? lastCueId,
+    String? narratorVoiceId,
+    bool clearNarratorVoice = false,
     bool clearResume = false,
   }) {
     return Play._(
@@ -511,6 +485,9 @@ class Play {
       myRoleId: myRoleId ?? this.myRoleId,
       settingsJson: settingsJson ?? this.settingsJson,
       lastCueId: clearResume ? null : (lastCueId ?? this.lastCueId),
+      narratorVoiceId: clearNarratorVoice
+          ? null
+          : (narratorVoiceId ?? this.narratorVoiceId),
     );
   }
 
@@ -548,6 +525,29 @@ class Play {
     );
   }
 
+  /// Returns a copy with [lineId]'s spoken text replaced.
+  Play withLineText(String lineId, String text) {
+    return copyWith(
+      acts: [
+        for (final act in acts)
+          act.copyWith(
+            scenes: [
+              for (final scene in act.scenes)
+                scene.copyWith(
+                  blocks: [
+                    for (final block in scene.blocks)
+                      if (block is ScriptLine && block.id == lineId)
+                        block.copyWith(text: text)
+                      else
+                        block,
+                  ],
+                ),
+            ],
+          ),
+      ],
+    );
+  }
+
   Map<String, Object?> toJson() => {
     'version': 1,
     'id': id,
@@ -558,6 +558,7 @@ class Play {
     if (myRoleId != null) 'myRoleId': myRoleId,
     if (settingsJson != null) 'settings': settingsJson,
     if (lastCueId != null) 'lastCueId': lastCueId,
+    if (narratorVoiceId != null) 'narratorVoiceId': narratorVoiceId,
     'cast': cast.map((c) => c.toJson()).toList(),
     'acts': acts.map((a) => a.toJson()).toList(),
   };
@@ -573,6 +574,7 @@ class Play {
     myRoleId: json['myRoleId'] as String?,
     settingsJson: json['settings'] as Map<String, Object?>?,
     lastCueId: json['lastCueId'] as String?,
+    narratorVoiceId: json['narratorVoiceId'] as String?,
     cast: (json['cast']! as List<Object?>)
         .map((c) => Character.fromJson(c! as Map<String, Object?>))
         .toList(),

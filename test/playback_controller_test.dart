@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:ruway/features/models/model_manifest.dart';
 import 'package:ruway/features/script/domain/rehearsal_settings.dart';
+import 'package:ruway/features/script/domain/script_model.dart';
 import 'package:ruway/features/script/domain/script_parser.dart';
 import 'package:ruway/features/speech/playback_controller.dart';
 import 'package:ruway/features/speech/tts_engine.dart';
@@ -179,6 +180,19 @@ LUIS: Dos dos dos dos dos.
 ANA: Tres.
 ''';
 
+const _pocketPack = ModelPack(
+  id: 'pocket',
+  kind: ModelKind.tts,
+  title: 't',
+  subtitle: 's',
+  params: '1',
+  languages: ['es'],
+  license: 'x',
+  bytes: 1,
+  engine: 'pocket',
+  files: [],
+);
+
 late Directory _cacheRoot;
 
 PlaybackController _controller(
@@ -287,30 +301,36 @@ void main() {
     controller.dispose();
   });
 
-  test('tapping the sounding bubble pauses it in place and resumes it', () async {
-    final tts = FakeTts();
-    final player = FakePlayer(fixedDuration: const Duration(milliseconds: 300));
-    final controller = _controller(tts, player, myRoleId: 'nobody');
+  test(
+    'tapping the sounding bubble pauses it in place and resumes it',
+    () async {
+      final tts = FakeTts();
+      final player = FakePlayer(
+        fixedDuration: const Duration(milliseconds: 300),
+      );
+      final controller = _controller(tts, player, myRoleId: 'nobody');
 
-    unawaited(controller.play());
-    await Future<void>.delayed(const Duration(milliseconds: 90));
-    final playingIndex = controller.index;
-    expect(controller.playing, isTrue);
+      unawaited(controller.play());
+      await Future<void>.delayed(const Duration(milliseconds: 90));
+      final playingIndex = controller.index;
+      expect(controller.playing, isTrue);
 
-    // Tapping the line that is sounding pauses it without moving.
-    await controller.toggleAt(playingIndex);
-    expect(controller.playing, isFalse);
-    expect(controller.index, playingIndex);
+      // Tapping the line that is sounding pauses it without moving.
+      await controller.toggleAt(playingIndex);
+      expect(controller.playing, isFalse);
+      expect(controller.index, playingIndex);
 
-    // Tapping it again resumes the same line (a seek proves it did not restart
-    // from a different cue).
-    await controller.toggleAt(playingIndex);
-    expect(controller.index, playingIndex);
-    expect(controller.playing, isTrue);
-    controller.dispose();
-  });
+      // Tapping it again resumes the same line (a seek proves it did not restart
+      // from a different cue).
+      await controller.toggleAt(playingIndex);
+      expect(controller.index, playingIndex);
+      expect(controller.playing, isTrue);
+      controller.dispose();
+    },
+  );
 
-  test('the play speed is inherited, and one line can override it', () async {    final play = const ScriptParser().parse(
+  test('the play speed is inherited, and one line can override it', () async {
+    final play = const ScriptParser().parse(
       'OBRA\n\nVelocidad: 0.8\n\nACTO I\n\nESCENA 1. X\n\nANA: Hola.\n\nLUIS: Adiós.\n',
       playId: 'p',
     );
@@ -419,6 +439,108 @@ void main() {
       expect(tts.spoken, contains('Tres.'));
       controller.dispose();
     });
+  });
+
+  test(
+    'editing or regenerating one line never re-renders the whole play',
+    () async {
+      final tts = FakeTts();
+      final controller = _controller(tts, FakePlayer());
+      await controller.warmUp();
+      expect(tts.spoken, contains('Uno.'));
+
+      ScriptLine? line;
+      for (final act in controller.script.acts) {
+        for (final scene in act.scenes) {
+          for (final block in scene.blocks) {
+            if (block is ScriptLine && block.text == 'Uno.') line = block;
+          }
+        }
+      }
+      expect(line, isNotNull);
+
+      final before = tts.spoken.length;
+      final updated = controller.script.withLineText(line!.id, 'Uno editado.');
+      await controller.applyPlayEdit(updated, lineId: line.id);
+      expect(tts.spoken.length, before + 1);
+      expect(tts.spoken.last, 'Uno editado.');
+      expect(
+        controller.script.acts
+            .expand((a) => a.scenes)
+            .expand((s) => s.blocks)
+            .whereType<ScriptLine>()
+            .any((b) => b.text == 'Uno editado.'),
+        isTrue,
+      );
+
+      final afterEdit = tts.spoken.length;
+      await controller.regenerateLine(line.id);
+      expect(tts.spoken.length, afterEdit + 1);
+      expect(tts.spoken.last, 'Uno editado.');
+      controller.dispose();
+    },
+  );
+
+  test(
+    'pocket lines reach the engine capitalized and closed with a period',
+    () async {
+      final play = const ScriptParser().parse(
+        'OBRA\n\nACTO I\n\nESCENA 1. X\n\nANA: hola mundo\n',
+        playId: 'pocket',
+      );
+      final tts = FakeTts();
+      final controller = PlaybackController(
+        play: play,
+        settings: const RehearsalSettings(myTurn: MyTurn.spoken),
+        myRoleId: null,
+        pack: _pocketPack,
+        voices: const [],
+        tts: tts,
+        player: FakePlayer(),
+        writer: FakeWriter(),
+      )..cacheRoot = _cacheRoot;
+
+      await controller.warmUp();
+      // The shipped 2.0.3 native Pocket engine drops the last word unless the
+      // line is capitalized and terminated; the controller must do it.
+      expect(tts.spoken, contains('Hola mundo.'));
+      controller.dispose();
+    },
+  );
+  test('empty lines/directions never reach the TTS engine', () async {
+    const src = '''
+OBRA
+
+ACTO I
+
+ESCENA 1. VACÍA
+
+ANA:
+
+LUIS: Hola.
+''';
+    final play = const ScriptParser().parse(src, playId: 'empty');
+    final tts = FakeTts();
+    final controller = PlaybackController(
+      play: play,
+      settings: const RehearsalSettings(myTurn: MyTurn.spoken),
+      myRoleId: 'ana',
+      pack: _pack,
+      voices: _pack.voices,
+      tts: tts,
+      player: FakePlayer(),
+      writer: FakeWriter(),
+    )..cacheRoot = _cacheRoot;
+
+    await controller.warmUp();
+    unawaited(controller.play());
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+
+    // sherpa's native generate aborts on empty text, so the controller must
+    // filter it out before calling the engine.
+    expect(tts.spoken, isNotEmpty);
+    expect(tts.spoken.every((t) => t.trim().isNotEmpty), isTrue);
+    controller.dispose();
   });
 
   test('currentOrNull is null past the last line (never throws)', () async {

@@ -7,11 +7,9 @@ import 'package:just_audio/just_audio.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../core/debug/log.dart';
-import '../models/model_downloader.dart';
 import '../models/model_manifest.dart';
 import '../models/providers/models_provider.dart';
 import 'tts_engine.dart';
-import 'tts_worker.dart';
 import 'wav_writer.dart';
 
 /// A short, speakable line used to audition a voice.
@@ -20,7 +18,7 @@ const String kVoiceSampleText =
 
 /// Plays short voice samples so a character can be auditioned.
 ///
-/// Synthesis runs in the shared TTS worker isolate ([TtsWorkerHandle]) — the
+/// Synthesis runs on the shared TTS engine ([TtsEngine]) — the
 /// same one playback uses — so the UI isolate never loads the engine or blocks
 /// on a render. A rendered sample is written to the temp dir once and reused.
 class VoicePreviewer extends ChangeNotifier {
@@ -29,9 +27,11 @@ class VoicePreviewer extends ChangeNotifier {
   final ModelManifest manifest;
   final _player = AudioPlayer();
 
-  /// The worker is created lazily on the first warm/play, off the UI isolate.
-  TtsWorkerHandle? _worker;
-  Future<TtsWorkerHandle>? _workerFuture;
+  /// The engine is created lazily on the first warm/play, off the UI isolate.
+  /// It is the SAME shared engine playback uses, so a preview never spawns a
+  /// second native sherpa engine (which is not re-entrant and used to abort).
+  TtsEngine? _engine;
+  Future<TtsEngine>? _engineFuture;
   Future<bool>? _warming;
 
   /// Rendered sample path by voice id.
@@ -54,30 +54,22 @@ class VoicePreviewer extends ChangeNotifier {
 
   bool _dirsResolved = false;
   late String _outDir;
-  late String _packDir;
   late ModelPack _pack;
 
   Future<void> _resolveDirs(ModelPack pack) async {
     if (_dirsResolved) return;
     _outDir = (await getTemporaryDirectory()).path;
-    _packDir = (await ModelPackStore().packDirectory(pack.id)).path;
     _pack = pack;
     _dirsResolved = true;
   }
 
-  /// Spawns (once) and returns the synthesis worker.
-  Future<TtsWorkerHandle> _ensureWorker(ModelPack pack) {
-    return _workerFuture ??= () async {
+  /// Loads (once) and returns the shared synthesis engine.
+  Future<TtsEngine> _ensureEngine(ModelPack pack) {
+    return _engineFuture ??= () async {
       await _resolveDirs(pack);
-      final worker = await TtsWorkerHandle.spawn(
-        packDir: _packDir,
-        engine: pack.engine,
-        provider: providerFor(pack),
-        numThreads: pack.numThreads,
-        pocket: pack.pocket,
-      );
-      _worker = worker;
-      return worker;
+      final engine = await WorkerTtsEngine.load(pack);
+      _engine = engine;
+      return engine;
     }();
   }
 
@@ -101,10 +93,10 @@ class VoicePreviewer extends ChangeNotifier {
     if (pack == null) return false;
     final voices = pack.voices;
     try {
-      final worker = await _ensureWorker(pack);
+      final engine = await _ensureEngine(pack);
       for (final voice in voices) {
         if (!_samples.containsKey(voice.id)) {
-          await _renderVoice(worker, voice);
+          await _renderVoice(engine, voice);
         }
       }
       t('warmed ${_samples.length} voice(s)');
@@ -126,26 +118,24 @@ class VoicePreviewer extends ChangeNotifier {
     _preparingVoiceId = option.id;
     notifyListeners();
     try {
-      final worker = await _ensureWorker(pack);
-      return await _renderVoice(worker, option);
+      final engine = await _ensureEngine(pack);
+      return await _renderVoice(engine, option);
     } finally {
       _preparingVoiceId = null;
       notifyListeners();
     }
   }
 
-  /// Renders [option]'s sample on [worker] and writes it to the temp dir.
-  Future<String?> _renderVoice(TtsWorkerHandle worker, VoiceOption option) async {
+  /// Renders [option]'s sample on [engine] and writes it to the temp dir.
+  Future<String?> _renderVoice(TtsEngine engine, VoiceOption option) async {
     final pack = manifest.byKind(ModelKind.tts)!;
     final voice = await _voiceOf(option);
-    final result = await worker.render(
+    final result = await engine.speak(
       text: kVoiceSampleText,
+      voice: voice,
       speed: 1.0,
       numSteps: pack.numSteps,
       language: 'es',
-      referenceAudio: voice.referenceAudio,
-      referenceSampleRate: voice.referenceSampleRate,
-      sid: voice.sid,
     );
     if (result.samples.isEmpty) return null;
     final file = await const WavWriter().write(
@@ -192,7 +182,7 @@ class VoicePreviewer extends ChangeNotifier {
   @override
   void dispose() {
     _player.dispose();
-    unawaited(_worker?.dispose() ?? Future.value());
+    unawaited(_engine?.dispose() ?? Future.value());
     super.dispose();
   }
 }

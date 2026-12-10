@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -15,7 +17,9 @@ import '../../script/domain/language_detector.dart';
 import '../../script/domain/script_model.dart';
 import '../../script/domain/script_parser.dart';
 import '../../script/providers/library_provider.dart';
+import '../../speech/play_warmer.dart';
 import '../../speech/widgets/cast_sheet.dart';
+import '../../speech/widgets/warm_progress_bar.dart';
 import '../widgets/export_sheet.dart';
 
 /// The play screen: the title, the one play control, the cast button, and the
@@ -34,6 +38,20 @@ class PlaybillScreen extends ConsumerStatefulWidget {
 
 class _PlaybillScreenState extends ConsumerState<PlaybillScreen> {
   bool _editing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // Start pre-rendering the play as soon as its playbill is opened, so the
+    // work happens lazily in the background while the actor moves around the
+    // app. The global bottom bar reports progress outside the script screen.
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      final play = await ref.read(playProvider(widget.playId).future);
+      if (play == null || !mounted) return;
+      unawaited(ref.read(playWarmerProvider).warm(play));
+    });
+  }
 
   void _toggleEdit() {
     dlog('playbill', 'edit mode → ${!_editing}');
@@ -99,6 +117,7 @@ class _PlaybillScreenState extends ConsumerState<PlaybillScreen> {
               },
             ),
           ),
+          const WarmBottomOverlay(),
         ],
       ),
     );
@@ -112,7 +131,9 @@ class _PlaybillScreenState extends ConsumerState<PlaybillScreen> {
           'chars=${result?.source.length} mounted=${context.mounted}',
     );
     if (result == null || !context.mounted) return;
-    await ref.read(libraryProvider.notifier).addScene(
+    final updated = await ref
+        .read(libraryProvider.notifier)
+        .addScene(
           playId: play.id,
           source: result.source,
           actNumber: result.act,
@@ -120,6 +141,9 @@ class _PlaybillScreenState extends ConsumerState<PlaybillScreen> {
           sceneTitle: result.title,
         );
     dlog('playbill.addScene', 'saved scene ${result.act}.${result.scene}');
+    // Start rendering the new scene's audio now, so it is ready by the time the
+    // actor opens the script. The progress bar sits at the bottom of the page.
+    unawaited(ref.read(playWarmerProvider).warm(updated));
   }
 }
 
@@ -175,9 +199,7 @@ class _PlayBody extends ConsumerWidget {
           child: Stack(
             alignment: Alignment.center,
             children: [
-              const Positioned.fill(
-                child: ProsceniumArch(height: 150),
-              ),
+              const Positioned.fill(child: ProsceniumArch(height: 150)),
               _PlayControl(
                 canPlay: canPlay,
                 languageReason: language.reason,
@@ -294,7 +316,9 @@ class _PlayBody extends ConsumerWidget {
       sceneTitle: scene.title,
     );
     if (result == null || !context.mounted) return;
-    await ref.read(libraryProvider.notifier).editScene(
+    await ref
+        .read(libraryProvider.notifier)
+        .editScene(
           playId: play.id,
           sceneId: scene.id,
           actNumber: result.actNumber,
@@ -302,6 +326,14 @@ class _PlayBody extends ConsumerWidget {
           sceneNumber: result.sceneNumber,
           sceneTitle: result.sceneTitle,
         );
+    final updated = ref
+        .read(libraryProvider)
+        .value
+        ?.where((p) => p.id == play.id)
+        .firstOrNull;
+    if (updated != null) {
+      unawaited(ref.read(playWarmerProvider).warm(updated));
+    }
   }
 
   Future<void> _deleteScene(
@@ -426,8 +458,7 @@ class _SceneRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final present = [
-      for (final id in scene.speakerIds)
-        play.characterById(id)?.name ?? id,
+      for (final id in scene.speakerIds) play.characterById(id)?.name ?? id,
     ];
 
     final row = Container(
@@ -694,8 +725,12 @@ class _AddSceneSheetState extends State<_AddSceneSheet> {
   void _inferStructure() {
     final structure = ScriptParser.structureOf(_source.text);
     var changed = false;
-    void fill(TextEditingController c, String? value, String lastAuto,
-        ValueChanged<String> remember) {
+    void fill(
+      TextEditingController c,
+      String? value,
+      String lastAuto,
+      ValueChanged<String> remember,
+    ) {
       if (value == null || value.isEmpty) return;
       // Only write when the field is untouched or still holds our own last
       // auto-fill.
@@ -706,12 +741,24 @@ class _AddSceneSheetState extends State<_AddSceneSheet> {
       changed = true;
     }
 
-    fill(_act, structure.act == null ? null : '${structure.act}', _autoAct,
-        (v) => _autoAct = v);
-    fill(_scene, structure.scene == null ? null : '${structure.scene}',
-        _autoScene, (v) => _autoScene = v);
-    fill(_title, structure.title.isEmpty ? null : structure.title, _autoTitle,
-        (v) => _autoTitle = v);
+    fill(
+      _act,
+      structure.act == null ? null : '${structure.act}',
+      _autoAct,
+      (v) => _autoAct = v,
+    );
+    fill(
+      _scene,
+      structure.scene == null ? null : '${structure.scene}',
+      _autoScene,
+      (v) => _autoScene = v,
+    );
+    fill(
+      _title,
+      structure.title.isEmpty ? null : structure.title,
+      _autoTitle,
+      (v) => _autoTitle = v,
+    );
     if (changed) setState(() {});
   }
 
@@ -861,19 +908,16 @@ class _AddSceneSheetState extends State<_AddSceneSheet> {
       const ClipboardData(text: ScriptParser.sampleFragment),
     );
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Guion de ejemplo copiado.')),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('Guion de ejemplo copiado.')));
   }
 
   void _submit() {
     final source = _source.text.trim();
     final act = int.tryParse(_act.text.trim());
     final scene = int.tryParse(_scene.text.trim());
-    dlog(
-      'addScene.submit',
-      'sourceLen=${source.length} act=$act scene=$scene',
-    );
+    dlog('addScene.submit', 'sourceLen=${source.length} act=$act scene=$scene');
     if (source.isEmpty) {
       setState(() => _error = 'Añade el texto de la escena.');
       return;
@@ -906,11 +950,8 @@ Future<String?> showTextInputDialog(
 }) {
   return showDialog<String>(
     context: context,
-    builder: (context) => _TextInputDialog(
-      title: title,
-      initial: initial,
-      hint: hint,
-    ),
+    builder: (context) =>
+        _TextInputDialog(title: title, initial: initial, hint: hint),
   );
 }
 
@@ -957,10 +998,7 @@ class _TextInputDialogState extends State<_TextInputDialog> {
       ),
       actions: [
         TextButton(
-          onPressed: tlog(
-            'dialog.cancel',
-            () => Navigator.of(context).pop(),
-          ),
+          onPressed: tlog('dialog.cancel', () => Navigator.of(context).pop()),
           child: const Text('Cancelar'),
         ),
         FilledButton(
@@ -994,10 +1032,7 @@ Future<bool?> showConfirmDialog(
         ),
         FilledButton(
           style: FilledButton.styleFrom(backgroundColor: AppColors.error),
-          onPressed: tlog(
-            'confirm.ok',
-            () => Navigator.of(context).pop(true),
-          ),
+          onPressed: tlog('confirm.ok', () => Navigator.of(context).pop(true)),
           child: Text(confirmLabel),
         ),
       ],

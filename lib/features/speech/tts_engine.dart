@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
@@ -67,10 +68,7 @@ class TtsVoice {
 
   /// Resolves [option] for [pack]: for a pocket engine, its bundled reference
   /// clip is loaded from the pack directory; otherwise the sid is used as-is.
-  static Future<TtsVoice> resolve(
-    ModelPack pack,
-    VoiceOption? option,
-  ) async {
+  static Future<TtsVoice> resolve(ModelPack pack, VoiceOption? option) async {
     if (option == null) return none;
     if (pack.engine != 'pocket' || option.reference == null) {
       return TtsVoice(id: option.id, sid: option.sid);
@@ -173,12 +171,40 @@ String providerFor(ModelPack pack) {
 /// The production engine: every native call happens in a background worker
 /// isolate ([TtsWorkerHandle]), so the UI isolate is never blocked loading the
 /// model or synthesising a line.
-class WorkerTtsEngine implements TtsEngine {
-  WorkerTtsEngine._(this._worker, this.pack);
+/// Serialises spawn/teardown so two screens opening at once cannot race the
+/// shared native engine.
+class _EngineGate {
+  Future<void> _tail = Future<void>.value();
 
-  final TtsWorkerHandle _worker;
+  Future<T> run<T>(Future<T> Function() action) {
+    final result = Completer<T>();
+    _tail = _tail.then((_) async {
+      try {
+        result.complete(await action());
+      } on Object catch (error, stack) {
+        result.completeError(error, stack);
+      }
+    });
+    return result.future;
+  }
+}
+
+class WorkerTtsEngine implements TtsEngine {
+  WorkerTtsEngine._(this.pack);
+
   @override
   final ModelPack pack;
+
+  bool _released = false;
+
+  /// One native engine for the whole process. sherpa's `generateWithConfig` is
+  /// not re-entrant; two screens each spawning their own worker made two
+  /// concurrent native calls and aborted the app (SIGABRT from a C++ throw).
+  /// Every screen shares this worker; ref-counted so the last screen frees it.
+  static final _EngineGate _gate = _EngineGate();
+  static TtsWorkerHandle? _shared;
+  static String? _sharedKey;
+  static int _refs = 0;
 
   /// Spawns the worker and loads the engine there. Does not block the UI
   /// isolate: the model load runs off-thread.
@@ -188,15 +214,42 @@ class WorkerTtsEngine implements TtsEngine {
     // sure they are on disk before spawning the worker (idempotent).
     await downloader.materialize(pack);
     final dir = await downloader.packDirectory(pack.id);
-    final worker = await TtsWorkerHandle.spawn(
-      packDir: dir.path,
-      engine: pack.engine,
-      provider: providerFor(pack),
-      numThreads: pack.numThreads,
-      pocket: pack.pocket,
-    );
-    return WorkerTtsEngine._(worker, pack);
+    final key =
+        '${dir.path}|${pack.engine}|${pack.provider}|${pack.numThreads}';
+    return _gate.run(() async {
+      if (_shared != null && _sharedKey != key) {
+        await _shared!.dispose();
+        _shared = null;
+        _sharedKey = null;
+        _refs = 0;
+      }
+      if (_shared == null) {
+        _shared = await TtsWorkerHandle.spawn(
+          packDir: dir.path,
+          engine: pack.engine,
+          provider: providerFor(pack),
+          numThreads: pack.numThreads,
+          pocket: pack.pocket,
+        );
+        _sharedKey = key;
+      }
+      _refs++;
+      return WorkerTtsEngine._(pack);
+    });
   }
+
+  /// Pocket's heuristic EOS fires early on this Spanish pack. 40 frames after
+  /// the detected EOS is where durations converge to ~14 chars/s and the audio
+  /// ends with trailing silence (see the audio research report).
+  static const int _pocketFramesAfterEos = 40;
+  static const double _pocketTargetSecPerChar = 0.07;
+  static const double _pocketMinSecPerChar = 0.045;
+  static const double _pocketMaxSecPerChar = 0.14;
+  static const int _pocketAttempts = 3;
+
+  /// Characters that will actually be spoken.
+  static int _speakableChars(String text) =>
+      text.replaceAll(RegExp(r'\s+'), ' ').trim().length;
 
   @override
   Future<RenderedSpeech> speak({
@@ -206,26 +259,85 @@ class WorkerTtsEngine implements TtsEngine {
     String language = 'es',
     int numSteps = 8,
   }) async {
+    final worker = _shared;
+    if (worker == null || worker.disposed) {
+      throw StateError('TTS worker not loaded');
+    }
     final stopwatch = Stopwatch()..start();
-    final result = await _worker.render(
-      text: text,
-      speed: speed,
-      numSteps: numSteps,
-      language: language,
-      referenceAudio: voice.referenceAudio,
-      referenceSampleRate: voice.referenceSampleRate,
-      sid: voice.sid,
-    );
+
+    Future<({TtsSamples r, double dur})> attempt(int seed) async {
+      final r = await worker.render(
+        text: text,
+        speed: speed,
+        numSteps: numSteps,
+        language: language,
+        referenceAudio: voice.referenceAudio,
+        referenceSampleRate: voice.referenceSampleRate,
+        sid: voice.sid,
+        seed: seed,
+        framesAfterEos: pack.engine == 'pocket' ? _pocketFramesAfterEos : 3,
+      );
+      final dur = r.sampleRate == 0 ? 0.0 : r.samples.length / r.sampleRate;
+      return (r: r, dur: dur);
+    }
+
+    if (pack.engine != 'pocket') {
+      final only = await attempt(-1);
+      stopwatch.stop();
+      return RenderedSpeech(
+        samples: only.r.samples,
+        sampleRate: only.r.sampleRate,
+        elapsed: stopwatch.elapsed,
+      );
+    }
+
+    final chars = _speakableChars(text);
+    final minSec = _pocketMinSecPerChar * chars;
+    final maxSec = _pocketMaxSecPerChar * chars;
+    final target = _pocketTargetSecPerChar * chars;
+
+    ({TtsSamples r, double dur})? best;
+    var bestScore = double.infinity;
+    for (var i = 0; i < _pocketAttempts; i++) {
+      final got = await attempt(i);
+      if (chars == 0 || (got.dur >= minSec && got.dur <= maxSec)) {
+        stopwatch.stop();
+        return RenderedSpeech(
+          samples: got.r.samples,
+          sampleRate: got.r.sampleRate,
+          elapsed: stopwatch.elapsed,
+        );
+      }
+      final score = (got.dur - target).abs();
+      if (score < bestScore) {
+        bestScore = score;
+        best = got;
+      }
+    }
     stopwatch.stop();
+    final chosen = best!;
     return RenderedSpeech(
-      samples: result.samples,
-      sampleRate: result.sampleRate,
+      samples: chosen.r.samples,
+      sampleRate: chosen.r.sampleRate,
       elapsed: stopwatch.elapsed,
     );
   }
 
   @override
-  Future<void> dispose() => _worker.dispose();
+  Future<void> dispose() async {
+    if (_released) return;
+    _released = true;
+    await _gate.run(() async {
+      _refs--;
+      if (_refs <= 0) {
+        final worker = _shared;
+        _shared = null;
+        _sharedKey = null;
+        _refs = 0;
+        await worker?.dispose();
+      }
+    });
+  }
 }
 
 /// The native engine on the CALLING isolate. Used by tests and as a fallback
@@ -261,7 +373,9 @@ class LocalTtsEngine implements TtsEngine {
         ),
         maxNumSentences: 2,
       ),
-      _ => throw StateError('Motor de voz no soportado en local: ${pack.engine}'),
+      _ => throw StateError(
+        'Motor de voz no soportado en local: ${pack.engine}',
+      ),
     };
     return LocalTtsEngine._(sherpa.OfflineTts(config), pack);
   }

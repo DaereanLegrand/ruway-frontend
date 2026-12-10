@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:path_provider/path_provider.dart';
 import 'wav_writer.dart';
+import 'pocket_text.dart';
 import 'tts_engine.dart';
 
 import '../../core/debug/log.dart';
@@ -136,7 +137,7 @@ class PlaybackController extends ChangeNotifier {
     }
   }
 
-  final Play script;
+  Play script;
   final ModelPack pack;
   final TtsEngine tts;
   final LinePlayer player;
@@ -149,7 +150,7 @@ class PlaybackController extends ChangeNotifier {
   Future<void>? _resolving;
 
   /// Cues in order: lines and directions.
-  late final List<ScriptCue> cues = flattenPlay(script);
+  late List<ScriptCue> cues = flattenPlay(script);
 
   RehearsalSettings settings;
   String? myRoleId;
@@ -167,9 +168,8 @@ class PlaybackController extends ChangeNotifier {
   final Map<String, LineAudio> _cache = {};
 
   /// Cues that should be spoken at all (headers and, depending on the mode, my
-  /// own lines are excluded). Computed once; the warm-up progress is measured
-  /// against it.
-  late final List<ScriptCue> _speakable = [
+  /// own lines are excluded). Kept in sync when a line is edited in place.
+  late List<ScriptCue> _speakable = [
     for (final cue in cues)
       if (cue.block is ScriptLine || cue.block is StageDirection) cue,
   ];
@@ -303,8 +303,7 @@ class PlaybackController extends ChangeNotifier {
   ];
 
   /// How many of those already have audio (memory or disk) right now.
-  int get readyCount =>
-      _targets.where((c) => isReady(_cueId(c))).length;
+  int get readyCount => _targets.where((c) => isReady(_cueId(c))).length;
 
   /// Total cues that will be spoken.
   int get speakableCount => _targets.length;
@@ -423,11 +422,109 @@ class PlaybackController extends ChangeNotifier {
     await _ensureAudio(cues[cueIndex]);
   }
 
+  ScriptCue? _cueForLine(String lineId) {
+    for (final cue in cues) {
+      final block = cue.block;
+      if (block is ScriptLine && block.id == lineId) return cue;
+    }
+    return null;
+  }
+
+  void _rebuildCues() {
+    cues = flattenPlay(script);
+    _speakable = [
+      for (final cue in cues)
+        if (cue.block is ScriptLine || cue.block is StageDirection) cue,
+    ];
+  }
+
+  /// Stops the run before the script it is reading changes under it.
+  void _pauseForEdit() {
+    if (!_playing) return;
+    _playing = false;
+    _generation++;
+    _stopFollowingProgress();
+    _lineAbort?.complete();
+    releaseHold();
+    _waitingForActor = false;
+    unawaited(player.stop());
+  }
+
+  /// Forgets the rendered audio for [ids] (memory and disk).
+  Future<void> _dropCueAudio(Iterable<String?> ids) async {
+    final dir = await _cacheDir();
+    for (final id in ids) {
+      if (id == null) continue;
+      _cache.remove(id);
+      _phases.remove(id);
+      _played.remove(id);
+      try {
+        final file = File('${dir.path}/$id.wav');
+        if (await file.exists()) await file.delete();
+      } on FileSystemException {
+        // best effort: a missing file is already the goal
+      }
+    }
+  }
+
+  /// Applies an already-saved edit to one line and re-renders ONLY that line.
+  ///
+  /// The old code cleared the whole play's cache, and never refreshed the
+  /// controller's own `script`, so the (re)render used the stale line and the
+  /// edit appeared to do nothing. This replaces the script in place, drops the
+  /// line's old key and its new key, then renders just that cue.
+  Future<void> applyPlayEdit(Play next, {required String lineId}) async {
+    if (_disposed) return;
+    _pauseForEdit();
+    final oldCue = _cueForLine(lineId);
+    final oldId = oldCue == null ? null : _cueId(oldCue);
+    script = next;
+    _rebuildCues();
+    final cue = _cueForLine(lineId);
+    if (cue == null) {
+      await _dropCueAudio([oldId]);
+      notifyListeners();
+      return;
+    }
+    final newId = _cueId(cue);
+    await _dropCueAudio([oldId, newId]);
+    notifyListeners();
+    await _ensureAudio(cue);
+  }
+
+  /// Seeks inside the current line to [fraction] (0…1) of its duration.
+  /// Used by the draggable wash on the playing bubble.
+  Future<void> scrubCurrent(double fraction) async {
+    if (_disposed) return;
+    final total = player.duration;
+    if (total == null || total.inMilliseconds == 0) return;
+    final target = Duration(
+      milliseconds: (total.inMilliseconds * fraction.clamp(0.0, 1.0)).round(),
+    );
+    await player.seek(target);
+    if (!_playing) _resumeAt = target;
+    notifyListeners();
+  }
+
+  /// Re-renders one line with the current script and settings.
+  Future<void> regenerateLine(String lineId) async {
+    if (_disposed) return;
+    final cue = _cueForLine(lineId);
+    if (cue == null) return;
+    _pauseForEdit();
+    await _dropCueAudio([_cueId(cue)]);
+    notifyListeners();
+    await _ensureAudio(cue);
+  }
+
   /// Starts playback. Returns once the run has STARTED, not when it ends —
   /// awaiting a play-through would block the caller for the whole act.
   /// Use [done] if a caller genuinely needs to wait for the end.
   Future<void> play() async {
-    dlog('engine.play', 'called (playing=$_playing disposed=$_disposed index=$_index)');
+    dlog(
+      'engine.play',
+      'called (playing=$_playing disposed=$_disposed index=$_index)',
+    );
     if (_disposed || _playing) return;
     // Let the previous run unwind before the player is touched again. Two
     // loops loading at once is exactly what makes just_audio abort a load
@@ -519,10 +616,7 @@ class PlaybackController extends ChangeNotifier {
   /// starts. All three go through this one controller, so there is no second
   /// audio path to race with the loop.
   Future<void> toggleAt(int target) async {
-    dlog(
-      'engine.toggleAt',
-      'target=$target index=$_index playing=$_playing',
-    );
+    dlog('engine.toggleAt', 'target=$target index=$_index playing=$_playing');
     if (target == _index) {
       if (_playing) {
         await pause();
@@ -723,14 +817,24 @@ class PlaybackController extends ChangeNotifier {
     return _resolved[id] ?? TtsVoice.none;
   }
 
+  /// Pocket TTS needs each line capitalized and closed with a period, or it
+  /// garbles/drops the last word. The shipped 2.0.3 native library lacks that
+  /// upstream fix, so it is done here. Other engines are fed the text as-is.
+  String _prepareForEngine(String text) =>
+      pack.engine == 'pocket' ? preparePocketTtsText(text) : text;
+
   Future<RenderedSpeech?> _render(ScriptCue cue) async {
     final block = cue.block;
     if (block is ScriptHeader) return null;
     await _resolveVoices();
     if (block is ScriptLine) {
+      // Nothing to say: an empty line must never reach the native engine
+      // (sherpa throws a C++ exception on empty text, which aborts).
+      if (block.text.trim().isEmpty) return null;
       final assignment = _voices[block.speakerId] ?? _voices['narrator'];
+      final spoken = _prepareForEngine(block.text);
       return tts.speak(
-        text: applyExpressionTags(block.text, block.expression),
+        text: spoken,
         voice: _voiceFor(block.speakerId),
         // Message override -> cog override -> script speed, then the
         // character's own tilt.
@@ -741,8 +845,9 @@ class PlaybackController extends ChangeNotifier {
     }
     if (block is StageDirection) {
       if (!settings.showDirections) return null;
+      if (block.text.trim().isEmpty) return null;
       return tts.speak(
-        text: block.text,
+        text: _prepareForEngine(block.text),
         voice: _voiceFor('narrator'),
         speed: (speedFor(cue) * 0.98).clamp(0.6, 1.6),
         language: 'es',
@@ -752,10 +857,38 @@ class PlaybackController extends ChangeNotifier {
     return null;
   }
 
+  /// One render per file path across every controller in the process. The
+  /// script controller and the background warmer pre-render the same play; both
+  /// used to write the same WAV at once, which truncated the line being played.
+  static final Map<String, Future<LineAudio>> _pendingWrites = {};
+
   Future<LineAudio> _write(RenderedSpeech speech, String id) async {
     final dir = await _cacheDir();
-    final file = await writer.write(
-      path: '${dir.path}/$id.wav',
+    final path = '${dir.path}/$id.wav';
+    final inFlight = _pendingWrites[path];
+    if (inFlight != null) return inFlight;
+    final future = _writeOne(speech, path);
+    _pendingWrites[path] = future;
+    try {
+      return await future;
+    } finally {
+      _pendingWrites.remove(path);
+    }
+  }
+
+  Future<LineAudio> _writeOne(RenderedSpeech speech, String path) async {
+    final file = File(path);
+    // Another controller (or a previous session) already produced this exact
+    // cue/voice/speed: reuse the complete file instead of rewriting
+    // it, so nothing can cut the copy a player may already have open.
+    if (await file.exists()) {
+      final length = await file.length();
+      if (length > 44) {
+        return LineAudio(file: file, duration: _durationFromWav(length));
+      }
+    }
+    await writer.write(
+      path: path,
       samples: speech.samples,
       sampleRate: speech.sampleRate,
     );
@@ -766,6 +899,11 @@ class PlaybackController extends ChangeNotifier {
             .round(),
       ),
     );
+  }
+
+  Duration _durationFromWav(int byteLength) {
+    final samples = (byteLength - 44) ~/ 2;
+    return Duration(milliseconds: (samples / pack.sampleRate * 1000).round());
   }
 
   /// Overridable root for cached lines.
@@ -789,18 +927,19 @@ class PlaybackController extends ChangeNotifier {
   }
 
   /// Cache key. Everything that changes the produced audio is part of it —
-  /// voice, speed, expression tags — so a stale file can never be played: a
-  /// changed input simply has a different key. No blanket invalidation needed.
+  /// voice and speed — so a stale file can never be played: a changed input
+  /// simply has a different key. No blanket invalidation needed.
+  /// Bumped whenever the renderer changes in a way that alters the audio
+  /// (text preparation, generation params). It is part of the cache key, so
+  /// old, truncated files are never reused after such a change.
+  static const _renderVersion = 'r4';
+
   String _cueId(ScriptCue cue) {
     final block = cue.block;
     final rawId = block.toJson()['id'] as String;
     final speed = speedFor(cue).toStringAsFixed(2);
     final voice = _voices[cue.speakerId ?? 'narrator']?.voiceId ?? 'v0';
-    final base = '${rawId}_${voice}_$speed';
-    if (block is ScriptLine) {
-      final tags = block.expression.join('+');
-      return tags.isEmpty ? base : '${base}_$tags';
-    }
+    final base = '${_renderVersion}_${rawId}_${voice}_$speed';
     if (block is StageDirection) return '${base}_dir';
     return base;
   }
@@ -826,20 +965,4 @@ class PlaybackController extends ChangeNotifier {
     player.dispose();
     super.dispose();
   }
-}
-
-/// Applies the per-line expression tags the user chose.
-///
-/// Supertonic 3's own text front-end only wraps text in a language tag; these
-/// tags are forwarded into the text the model is asked to speak, and they
-/// demonstrably change the generated audio (a `<sigh>` line is ~7 % longer than
-/// the same line without it), so they are kept.
-String applyExpressionTags(String text, List<String> tags) {
-  if (tags.isEmpty) return text;
-  final prefix = tags
-      .map((tag) => '<$tag>')
-      .where((tag) => tag == '<laugh>' || tag == '<breath>' || tag == '<sigh>')
-      .join(' ');
-  if (prefix.isEmpty) return text;
-  return '$prefix $text';
 }

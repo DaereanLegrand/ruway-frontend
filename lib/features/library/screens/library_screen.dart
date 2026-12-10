@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -15,7 +13,7 @@ import '../../../shared/widgets/app_spinner.dart';
 import '../../../shared/widgets/display_text.dart';
 import '../../script/domain/script_model.dart';
 import '../../script/providers/library_provider.dart';
-import '../../speech/voice_previewer.dart';
+import '../../speech/widgets/warm_progress_bar.dart';
 
 /// The library: the wordmark, "Tus obras:", then every play.
 class LibraryScreen extends ConsumerStatefulWidget {
@@ -26,19 +24,6 @@ class LibraryScreen extends ConsumerStatefulWidget {
 }
 
 class _LibraryScreenState extends ConsumerState<LibraryScreen> {
-  @override
-  void initState() {
-    super.initState();
-    // The voice pack is bundled: warm the audition samples in the background so
-    // the first play tap in the Personajes sheet is instant. Off the UI isolate.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      unawaited(
-        ref.read(voicePreviewerProvider.future).then((p) => p?.warm()),
-      );
-    });
-  }
-
   @override
   Widget build(BuildContext context) {
     final library = ref.watch(libraryProvider);
@@ -121,6 +106,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
               ],
             ),
           ),
+          const WarmBottomOverlay(),
         ],
       ),
     );

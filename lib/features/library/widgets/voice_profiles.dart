@@ -88,11 +88,16 @@ Map<String, VoiceAssignment> assignVoices(Play play, List<VoiceOption> voices) {
     result[character.id] = assignmentFor(character, voice);
   }
 
-  // Narrator: the last voice, deliberately distinct, slower.
+  // Narrator: the actor's chosen voice, else the last one (distinct, slower).
+  final narratorVoice =
+      (play.narratorVoiceId == null
+          ? null
+          : voices.where((v) => v.id == play.narratorVoiceId).firstOrNull) ??
+      voices.last;
   result['narrator'] = VoiceAssignment(
     characterId: 'narrator',
-    voiceId: voices.last.id,
-    option: voices.last,
+    voiceId: narratorVoice.id,
+    option: narratorVoice,
     speed: 0.96,
   );
 

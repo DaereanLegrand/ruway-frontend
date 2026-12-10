@@ -86,8 +86,7 @@ class GlassPill extends StatelessWidget {
         ),
       ),
     );
-    final Widget? bubble =
-        r <= 0.001 ? null : Positioned.fill(child: glass);
+    final Widget? bubble = r <= 0.001 ? null : Positioned.fill(child: glass);
     return Stack(
       clipBehavior: Clip.none,
       children: [
@@ -136,6 +135,7 @@ class AppHeaderBar extends StatelessWidget {
   const AppHeaderBar({
     super.key,
     this.title,
+    this.subtitle,
     this.titleWidget,
     this.actions = const <Widget>[],
     this.showBack = false,
@@ -146,6 +146,10 @@ class AppHeaderBar extends StatelessWidget {
   });
 
   final String? title;
+
+  /// A small second line under [title] (e.g. the current act/scene). Rendered
+  /// inside the same fixed-height title row, so the bar height never changes.
+  final String? subtitle;
   final Widget? titleWidget;
   final List<Widget> actions;
   final bool showBack;
@@ -171,15 +175,41 @@ class AppHeaderBar extends StatelessWidget {
       color: AppColors.parchment,
     );
 
+    final sub = subtitle;
     final Widget? titleInner =
         titleWidget ??
         (title != null
-            ? Text(
-                title!,
-                maxLines: maxLines,
-                overflow: TextOverflow.ellipsis,
-                style: titleStyle,
-              )
+            ? (sub == null || sub.isEmpty
+                  ? Text(
+                      title!,
+                      maxLines: maxLines,
+                      overflow: TextOverflow.ellipsis,
+                      style: titleStyle,
+                    )
+                  : Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title!,
+                          maxLines: maxLines,
+                          overflow: TextOverflow.ellipsis,
+                          style: titleStyle,
+                        ),
+                        const SizedBox(height: 1),
+                        Text(
+                          sub,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: titleStyle.copyWith(
+                            fontSize: 12,
+                            letterSpacing: 0.6,
+                            fontWeight: FontWeight.w500,
+                            color: AppColors.parchment.withValues(alpha: 0.72),
+                          ),
+                        ),
+                      ],
+                    ))
             : null);
 
     final row = Row(
@@ -194,14 +224,11 @@ class AppHeaderBar extends StatelessWidget {
                   'header.back',
                   onBack ?? () => Navigator.of(context).maybePop(),
                 ),
-                icon: Icon(
-                  switch (Theme.of(context).platform) {
-                    TargetPlatform.iOS ||
-                    TargetPlatform.macOS => Icons.arrow_back_ios_new_rounded,
-                    _ => Icons.arrow_back,
-                  },
-                  size: 20,
-                ),
+                icon: Icon(switch (Theme.of(context).platform) {
+                  TargetPlatform.iOS ||
+                  TargetPlatform.macOS => Icons.arrow_back_ios_new_rounded,
+                  _ => Icons.arrow_back,
+                }, size: 20),
                 color: AppColors.parchment,
               ),
             ),
@@ -244,7 +271,10 @@ class AppHeaderBar extends StatelessWidget {
           SizedBox(height: topGap),
           Padding(
             padding: AppHeaderMetrics.titleInset,
-            child: SizedBox(height: AppHeaderMetrics.titleRowHeight, child: row),
+            child: SizedBox(
+              height: AppHeaderMetrics.titleRowHeight,
+              child: row,
+            ),
           ),
         ],
       ),
@@ -296,10 +326,7 @@ class AppHeaderBar extends StatelessWidget {
           top: 0,
           left: 0,
           right: 0,
-          child: SafeArea(
-            bottom: false,
-            child: bar,
-          ),
+          child: SafeArea(bottom: false, child: bar),
         ),
       ],
     );

@@ -31,7 +31,15 @@ Float32List normalizePeak(Float32List samples, {double target = 0.95}) {
 class WavWriter {
   const WavWriter();
 
+  static int _seq = 0;
+
   /// Encodes [samples] at [sampleRate] into a WAV file at [path].
+  ///
+  /// Written to a unique temp file and then renamed into place. The rename is
+  /// atomic on iOS/Android/macOS, so a reader that already has the old file
+  /// open keeps its complete inode even if another controller re-renders the
+  /// same cue concurrently. An in-place truncate+write used to cut the line
+  /// being played the moment a background warm-up reached the same cue.
   Future<File> write({
     required String path,
     required Float32List samples,
@@ -39,10 +47,28 @@ class WavWriter {
   }) async {
     final file = File(path);
     await file.parent.create(recursive: true);
-    await file.writeAsBytes(
-      encode(samples: samples, sampleRate: sampleRate),
-      flush: true,
+    final bytes = encode(samples: samples, sampleRate: sampleRate);
+    final tmp = File(
+      '$path.${DateTime.now().microsecondsSinceEpoch}.${_seq++}.tmp',
     );
+    try {
+      await tmp.writeAsBytes(bytes, flush: true);
+      try {
+        await tmp.rename(path);
+      } on FileSystemException {
+        // rename over an existing file is refused on some filesystems.
+        await tmp.copy(path);
+        await tmp.delete();
+      }
+    } finally {
+      if (await tmp.exists()) {
+        try {
+          await tmp.delete();
+        } on FileSystemException {
+          // best effort
+        }
+      }
+    }
     return file;
   }
 

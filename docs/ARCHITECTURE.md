@@ -117,8 +117,8 @@ visible anchor (so tapping a scene in the playbill lands on its own heading):
 
 - An act heading is a centred `gilt` label between two thin gilt rules
   (`_Rule`), with the act title beneath it when present.
-- A scene heading is a smaller, left-aligned `gilt` label ("ESCENA 8") with the
-  scene title beneath it in `giltMuted`. Scene headings are never collapsed
+- A scene heading is a centred `gilt` label ("ESCENA 8") with the scene title
+  beneath it, also centred, in `giltMuted`. Scene headings are never collapsed
   away — an empty scene still shows its heading.
 - A heading is structure, not speech: it is never spoken, never veiled, and
   never a bubble.
@@ -167,9 +167,9 @@ model download.
 - **Playback** never waits for a line it can already read: `play()` uses the
   cache, `prime()` tops up ±ahead as a safety net.
 - **Persistence**: the WAVs live in ApplicationSupport and survive relaunch.
-  The cache key (`_cueId`) includes the line id, the voice id, the speed and
-  the expression tags, so changing any input yields a different file and no
-  stale audio can ever be played — invalidation is by key, not by deleting.
+  The cache key (`_cueId`) includes the line id, the voice id and the speed, so
+  changing any input yields a different file and no stale audio can ever be
+  played — invalidation is by key, not by deleting.
 - **The cast is fixed first**: voices are chosen in the Personajes sheet
   (`showCastSheet`) and saved with the play, so the pre-render uses final
   voices. If an actor tapped play without casting, `assignVoices` hands out
@@ -237,7 +237,7 @@ Play(id, title, cast[Character], acts[Act], speed, myRoleId, settingsJson,
   Character(id, name, voiceId?, isNarrator, gender?)
   Act(number, title, scenes[Scene])
     Scene(number, title, blocks[ScriptBlock])     // .speakerIds = present cast
-      ScriptLine(id, speakerId, text, number?, expression[], speed?)
+      ScriptLine(id, speakerId, text, number?, speed?)
       StageDirection(id, text)
 ```
 
@@ -246,8 +246,8 @@ Play(id, title, cast[Character], acts[Act], speed, myRoleId, settingsJson,
 - **`myRoleId`** is the actor's own character, set from the Personajes sheet.
 - Edits are expressed as pure transforms on `Play`: `withTitle`, `withMyRole`,
   `withSceneEdited` (act + scene number/title, re-sorted, empty acts dropped),
-  `withSceneRemoved`, `withVoices`, `withGender`, `withExpression`,
-  `withLineSpeed`, `withRehearsal`.
+  `withSceneRemoved`, `withVoices`, `withGender`, `withLineSpeed`,
+  `withLineText`, `withNarratorVoice`, `withRehearsal`.
 - Persistence is one JSON file per play under `Documents/plays/`
   (`PlayRepository`, atomic write via temp-then-rename). `LibraryNotifier`
   (a Riverpod `AsyncNotifier`) is the single writer; `playProvider(id)` reads one
